@@ -153,7 +153,7 @@ const createBooking = async (req, res, next) => {
  */
 const getBookings = async (req, res, next) => {
   try {
-    const { status, page = 1, limit = 20 } = req.query;
+    const { status } = req.query;
     const where = {};
 
     if (req.user.role === 'user') {
