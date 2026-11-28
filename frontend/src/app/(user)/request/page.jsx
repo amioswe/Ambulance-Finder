@@ -374,10 +374,11 @@ export default function RequestPage() {
     if (!validate()) return;
     setLoading(true);
 
-    const targetHospital = matchedHospital || nearbyHospitals[0] || null;
-    const destName = form.destination || targetHospital?.name || 'Nearest General Hospital';
-    const destLat = targetHospital?.lat || pickupCoords.lat + 0.008;
-    const destLng = targetHospital?.lng || pickupCoords.lng + 0.008;
+    // Resolve destination hospital: either specifically matched or the closest auto-triage hospital
+    const targetHosp = matchedHospital || nearbyHospitals[0] || null;
+    const destAddress = targetHosp ? targetHosp.name : (form.destination || 'Nearest General Hospital');
+    const destLat = targetHosp ? targetHosp.lat : (pickupCoords.lat + 0.012);
+    const destLng = targetHosp ? targetHosp.lng : (pickupCoords.lng + 0.008);
 
     const payload = {
       pickupLocation: {
@@ -386,7 +387,7 @@ export default function RequestPage() {
         lng: pickupCoords.lng,
       },
       destinationLocation: {
-        address: destName,
+        address: destAddress,
         lat: destLat,
         lng: destLng,
       },
@@ -400,6 +401,38 @@ export default function RequestPage() {
       ambulanceType: form.ambulanceType,
     };
 
+    const id = 'req_' + Date.now();
+    setBookingId(id);
+
+    // Cache the active booking in localStorage with exact chosen coordinates
+    const activeBookingData = {
+      id,
+      pickup: {
+        lat: pickupCoords.lat,
+        lng: pickupCoords.lng,
+        address: form.pickupLocation,
+      },
+      destination: targetHosp ? {
+        id: targetHosp.id,
+        name: targetHosp.name,
+        shortName: targetHosp.shortName,
+        lat: targetHosp.lat,
+        lng: targetHosp.lng,
+        hotline: targetHosp.hotline,
+        emergency: targetHosp.emergency,
+        area: targetHosp.area,
+      } : {
+        name: destAddress,
+        lat: destLat,
+        lng: destLng,
+      },
+      patientName: form.patientName,
+      emergencyType: form.emergencyType,
+      ambulanceType: form.ambulanceType,
+      notes: form.notes,
+      createdAt: Date.now(),
+    };
+
     try {
       localStorage.setItem('user_last_location', JSON.stringify({
         lat: pickupCoords.lat,
@@ -407,10 +440,9 @@ export default function RequestPage() {
         label: form.pickupLocation,
         source: 'manual-pin',
       }));
+      localStorage.setItem('current_active_booking', JSON.stringify(activeBookingData));
+      localStorage.setItem(`booking_${id}`, JSON.stringify(activeBookingData));
     } catch {}
-
-    const id = 'req_' + Date.now();
-    setBookingId(id);
 
     try {
       localStorage.setItem('last_emergency_booking', JSON.stringify({
@@ -418,7 +450,7 @@ export default function RequestPage() {
         pickupLat: pickupCoords.lat,
         pickupLng: pickupCoords.lng,
         pickupAddress: form.pickupLocation,
-        destination: destName,
+        destination: destAddress,
         destinationLat: destLat,
         destinationLng: destLng,
         patientName: form.patientName,
@@ -429,7 +461,6 @@ export default function RequestPage() {
 
     try {
       // 1. Firebase write — non-blocking with 4s timeout so it never hangs the form
-      //    If Firebase is not configured (no .env.local keys), this resolves instantly
       const firebasePayload = {
         requestId: id,
         pickup: {
@@ -438,10 +469,10 @@ export default function RequestPage() {
           address: form.pickupLocation,
         },
         destination: {
-          name: destName,
+          name: destAddress,
           lat: destLat,
           lng: destLng,
-          hotline: targetHospital?.hotline || '',
+          hotline: targetHosp?.hotline || '',
         },
         patientDetails: {
           name: form.patientName,
@@ -470,7 +501,15 @@ export default function RequestPage() {
       try {
         const res = await bookingAPI.create(payload);
         const realId = res?.data?.booking?.id || res?.data?.id;
-        if (realId) setBookingId(String(realId));
+        if (realId) {
+          const stringId = String(realId);
+          setBookingId(stringId);
+          activeBookingData.id = stringId;
+          try {
+            localStorage.setItem('current_active_booking', JSON.stringify(activeBookingData));
+            localStorage.setItem(`booking_${stringId}`, JSON.stringify(activeBookingData));
+          } catch {}
+        }
       } catch (backendErr) {
         if (backendErr?.response?.status === 409) {
           const errMsg = backendErr.response?.data?.message || 'Selected ambulance is currently busy or already booked. Please choose another ambulance.';
