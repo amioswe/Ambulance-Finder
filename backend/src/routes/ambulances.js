@@ -9,9 +9,10 @@ const {
   deleteAmbulance,
 } = require('../controllers/ambulanceController');
 const { protect, requireAdmin } = require('../middleware/auth');
+const { validatePagination } = require('../utils/pagination');
 
 // GET /api/ambulances
-router.get('/', protect, getAllAmbulances);
+router.get('/', protect, validatePagination, getAllAmbulances);
 
 // GET /api/ambulances/nearby?lat=&lng=&radius= (Public for instant emergency availability discovery)
 router.get('/nearby', getNearbyAmbulances);

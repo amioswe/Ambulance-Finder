@@ -1,5 +1,6 @@
 const { Ambulance, Driver, sequelize } = require('../models');
 const { Op } = require('sequelize');
+const { getPaginationParams } = require('../utils/pagination');
 
 /**
  * GET /api/ambulances
@@ -7,14 +8,12 @@ const { Op } = require('sequelize');
  */
 const getAllAmbulances = async (req, res, next) => {
   try {
-    const { status, type, page = 1, limit = 20 } = req.query;
+    const { status, type } = req.query;
     const where = {};
     if (status) where.status = status;
     if (type) where.type = type;
 
-    const parsedLimit = parseInt(limit, 10);
-    const parsedPage = parseInt(page, 10);
-    const offset = (parsedPage - 1) * parsedLimit;
+    const { page, limit, offset, getPaginationMeta } = getPaginationParams(req.query);
 
     const { count, rows: ambulances } = await Ambulance.findAndCountAll({
       where,
@@ -25,7 +24,7 @@ const getAllAmbulances = async (req, res, next) => {
           attributes: ['id', 'licenseNumber', 'isOnline', 'rating'],
         },
       ],
-      limit: parsedLimit,
+      limit,
       offset,
       order: [['createdAt', 'DESC']],
     });
@@ -47,12 +46,7 @@ const getAllAmbulances = async (req, res, next) => {
       message: 'Ambulances retrieved successfully',
       data: {
         ambulances: safeAmbulances,
-        pagination: {
-          total: count,
-          page: parsedPage,
-          limit: parsedLimit,
-          pages: Math.ceil(count / parsedLimit),
-        },
+        pagination: getPaginationMeta(count),
       },
     });
   } catch (error) {

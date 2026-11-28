@@ -9,6 +9,7 @@ const {
   cancelBooking,
 } = require('../controllers/bookingController');
 const { protect, requireDriver } = require('../middleware/auth');
+const { validatePagination } = require('../utils/pagination');
 
 const validate = (req, res, next) => {
   const errors = validationResult(req);
@@ -40,7 +41,7 @@ router.post(
 );
 
 // GET /api/bookings — get bookings (filtered by role)
-router.get('/', protect, getBookings);
+router.get('/', protect, validatePagination, getBookings);
 
 // GET /api/bookings/:id — get single booking
 router.get('/:id', protect, getBookingById);

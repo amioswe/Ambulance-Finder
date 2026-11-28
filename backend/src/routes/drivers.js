@@ -10,6 +10,7 @@ const {
 } = require('../controllers/driverController');
 const { updateBookingStatus } = require('../controllers/bookingController');
 const { protect, requireAdmin, requireDriver } = require('../middleware/auth');
+const { validatePagination } = require('../utils/pagination');
 
 const validate = (req, res, next) => {
   const errors = validationResult(req);
@@ -24,7 +25,7 @@ const validate = (req, res, next) => {
 };
 
 // GET /api/drivers — admin only
-router.get('/', protect, requireAdmin, getAllDrivers);
+router.get('/', protect, requireAdmin, validatePagination, getAllDrivers);
 
 // GET /api/drivers/:id
 router.get('/:id', protect, getDriverById);

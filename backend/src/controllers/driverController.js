@@ -1,17 +1,16 @@
 const { Driver, User, Ambulance } = require('../models');
+const { getPaginationParams } = require('../utils/pagination');
 
 /**
  * GET /api/drivers — admin only
  */
 const getAllDrivers = async (req, res, next) => {
   try {
-    const { isOnline, page = 1, limit = 20 } = req.query;
+    const { isOnline } = req.query;
     const where = {};
     if (isOnline !== undefined) where.isOnline = isOnline === 'true';
 
-    const parsedLimit = parseInt(limit, 10);
-    const parsedPage = parseInt(page, 10);
-    const offset = (parsedPage - 1) * parsedLimit;
+    const { page, limit, offset, getPaginationMeta } = getPaginationParams(req.query);
 
     const { count, rows: drivers } = await Driver.findAndCountAll({
       where,
@@ -27,7 +26,7 @@ const getAllDrivers = async (req, res, next) => {
           attributes: ['id', 'vehicleNumber', 'type', 'status'],
         },
       ],
-      limit: parsedLimit,
+      limit,
       offset,
       order: [['createdAt', 'DESC']],
     });
@@ -37,12 +36,7 @@ const getAllDrivers = async (req, res, next) => {
       message: 'Drivers retrieved successfully',
       data: {
         drivers,
-        pagination: {
-          total: count,
-          page: parsedPage,
-          limit: parsedLimit,
-          pages: Math.ceil(count / parsedLimit),
-        },
+        pagination: getPaginationMeta(count),
       },
     });
   } catch (error) {

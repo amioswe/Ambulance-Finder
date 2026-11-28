@@ -1,4 +1,5 @@
 const { User, Ambulance, Booking, Driver, sequelize } = require('../models');
+const { getPaginationParams } = require('../utils/pagination');
 const { Op } = require('sequelize');
 
 /**
@@ -57,18 +58,16 @@ const getStats = async (req, res, next) => {
  */
 const getAllUsers = async (req, res, next) => {
   try {
-    const { role, page = 1, limit = 20 } = req.query;
+    const { role } = req.query;
     const where = {};
     if (role) where.role = role;
 
-    const parsedLimit = parseInt(limit, 10);
-    const parsedPage = parseInt(page, 10);
-    const offset = (parsedPage - 1) * parsedLimit;
+    const { page, limit, offset, getPaginationMeta } = getPaginationParams(req.query);
 
     const { count, rows: users } = await User.findAndCountAll({
       where,
       attributes: { exclude: ['password', 'refreshToken'] },
-      limit: parsedLimit,
+      limit,
       offset,
       order: [['createdAt', 'DESC']],
     });
@@ -78,12 +77,7 @@ const getAllUsers = async (req, res, next) => {
       message: 'Users retrieved successfully',
       data: {
         users,
-        pagination: {
-          total: count,
-          page: parsedPage,
-          limit: parsedLimit,
-          pages: Math.ceil(count / parsedLimit),
-        },
+        pagination: getPaginationMeta(count),
       },
     });
   } catch (error) {
@@ -133,13 +127,11 @@ const updateUserRole = async (req, res, next) => {
  */
 const getAllBookings = async (req, res, next) => {
   try {
-    const { status, page = 1, limit = 20 } = req.query;
+    const { status } = req.query;
     const where = {};
     if (status) where.status = status;
 
-    const parsedLimit = parseInt(limit, 10);
-    const parsedPage = parseInt(page, 10);
-    const offset = (parsedPage - 1) * parsedLimit;
+    const { page, limit, offset, getPaginationMeta } = getPaginationParams(req.query);
 
     const { count, rows: bookings } = await Booking.findAndCountAll({
       where,
@@ -154,7 +146,7 @@ const getAllBookings = async (req, res, next) => {
         },
         { model: Ambulance, as: 'ambulance', attributes: ['id', 'vehicleNumber', 'type'], required: false },
       ],
-      limit: parsedLimit,
+      limit,
       offset,
       order: [['createdAt', 'DESC']],
     });
@@ -164,12 +156,7 @@ const getAllBookings = async (req, res, next) => {
       message: 'Bookings retrieved successfully',
       data: {
         bookings,
-        pagination: {
-          total: count,
-          page: parsedPage,
-          limit: parsedLimit,
-          pages: Math.ceil(count / parsedLimit),
-        },
+        pagination: getPaginationMeta(count),
       },
     });
   } catch (error) {

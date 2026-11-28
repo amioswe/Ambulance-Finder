@@ -1,5 +1,6 @@
 const { sequelize, Booking, Ambulance, Driver, User } = require('../models');
 const { Op } = require('sequelize');
+const { getPaginationParams } = require('../utils/pagination');
 
 /**
  * Finite State Machine for valid booking status transitions:
@@ -167,9 +168,7 @@ const getBookings = async (req, res, next) => {
 
     if (status) where.status = status;
 
-    const parsedLimit = parseInt(limit, 10);
-    const parsedPage = parseInt(page, 10);
-    const offset = (parsedPage - 1) * parsedLimit;
+    const { page, limit, offset, getPaginationMeta } = getPaginationParams(req.query);
 
     const { count, rows: bookings } = await Booking.findAndCountAll({
       where,
@@ -183,7 +182,7 @@ const getBookings = async (req, res, next) => {
           include: [{ model: User, as: 'user', attributes: ['name', 'phone'] }],
         },
       ],
-      limit: parsedLimit,
+      limit,
       offset,
       order: [['createdAt', 'DESC']],
     });
@@ -193,12 +192,7 @@ const getBookings = async (req, res, next) => {
       message: 'Bookings retrieved successfully',
       data: {
         bookings,
-        pagination: {
-          total: count,
-          page: parsedPage,
-          limit: parsedLimit,
-          pages: Math.ceil(count / parsedLimit),
-        },
+        pagination: getPaginationMeta(count),
       },
     });
   } catch (error) {
