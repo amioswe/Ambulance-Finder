@@ -27,6 +27,7 @@ import {
   Award,
   BadgeCheck,
   X,
+  Menu,
   ExternalLink,
   ChevronRight,
 } from 'lucide-react';
@@ -176,6 +177,7 @@ export default function LandingPage() {
   const [scrolled, setScrolled] = useState(false);
   const [openFaq, setOpenFaq] = useState(null);
   const [selectedHospital, setSelectedHospital] = useState(null);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   useEffect(() => {
     const onScroll = () => setScrolled(window.scrollY > 20);
@@ -265,16 +267,82 @@ export default function LandingPage() {
             </a>
           </nav>
 
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2 sm:gap-3">
             <ThemeToggle />
             <Link
               href="/login"
-              className="inline-flex text-xs sm:text-sm font-bold px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+              className="inline-flex text-xs sm:text-sm font-bold px-3.5 sm:px-4 py-2 sm:py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
             >
               Sign In
             </Link>
+
+            {/* Mobile menu toggle */}
+            <button
+              onClick={() => setMobileMenuOpen((prev) => !prev)}
+              className="lg:hidden p-2 rounded-xl text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors focus:outline-none"
+              aria-label={mobileMenuOpen ? 'Close menu' : 'Open menu'}
+            >
+              {mobileMenuOpen ? <X size={22} className="text-rose-600" /> : <Menu size={22} />}
+            </button>
           </div>
         </div>
+
+        {/* Mobile Navigation Drawer */}
+        {mobileMenuOpen && (
+          <div className="lg:hidden border-t border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl animate-in slide-in-from-top-3 px-4 py-4 space-y-3 shadow-xl">
+            <nav className="flex flex-col space-y-1 text-sm font-semibold text-slate-700 dark:text-slate-200">
+              <a
+                href="#fleet"
+                onClick={() => setMobileMenuOpen(false)}
+                className="px-3 py-2 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors flex items-center justify-between"
+              >
+                <span>Fleet &amp; Equipment</span>
+                <ChevronRight size={15} className="text-slate-400" />
+              </a>
+              <a
+                href="#how-it-works"
+                onClick={() => setMobileMenuOpen(false)}
+                className="px-3 py-2 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors flex items-center justify-between"
+              >
+                <span>How Dispatch Works</span>
+                <ChevronRight size={15} className="text-slate-400" />
+              </a>
+              <a
+                href="#hospitals"
+                onClick={() => setMobileMenuOpen(false)}
+                className="px-3 py-2 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors flex items-center justify-between"
+              >
+                <span>Hospital Network</span>
+                <ChevronRight size={15} className="text-slate-400" />
+              </a>
+              <a
+                href="#faqs"
+                onClick={() => setMobileMenuOpen(false)}
+                className="px-3 py-2 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors flex items-center justify-between"
+              >
+                <span>Frequently Asked Questions</span>
+                <ChevronRight size={15} className="text-slate-400" />
+              </a>
+            </nav>
+
+            <div className="pt-2 border-t border-slate-200 dark:border-slate-800 space-y-2">
+              <Link
+                href="/request"
+                onClick={() => setMobileMenuOpen(false)}
+                className="flex items-center justify-center gap-2 w-full py-2.5 px-4 rounded-xl bg-gradient-to-r from-rose-600 to-rose-500 text-white font-bold text-sm shadow-md shadow-rose-600/25"
+              >
+                <span>🚑 Request Ambulance Now</span>
+              </Link>
+              <a
+                href="tel:999"
+                className="flex items-center justify-center gap-2 w-full py-2 px-4 rounded-xl border border-rose-200 dark:border-rose-900/50 text-rose-700 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/40 text-xs font-bold"
+              >
+                <PhoneCall size={14} className="text-rose-600 animate-pulse" />
+                <span>Emergency Hotline: Call 999</span>
+              </a>
+            </div>
+          </div>
+        )}
       </header>
 
       {/* ── HERO SECTION ── */}

@@ -373,3 +373,8 @@ main {
 .animate-radar-sweep {
   animation: radarSweepWave 2s cubic-bezier(0, 0.2, 0.8, 1) infinite !important;
 }
+
+/* iOS Safe Area Padding for Bottom Navigation */
+.safe-bottom {
+  padding-bottom: max(0.75rem, env(safe-area-inset-bottom, 0px));
+}
