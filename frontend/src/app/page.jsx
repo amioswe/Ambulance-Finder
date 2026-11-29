@@ -30,6 +30,7 @@ import {
   Menu,
   ExternalLink,
   ChevronRight,
+  Search,
 } from 'lucide-react';
 
 const AMBULANCE_FLEET = [
@@ -81,76 +82,116 @@ const AMBULANCE_FLEET = [
 
 const HOSPITALS = [
   {
+    id: 'dmch',
     name: 'Dhaka Medical College & Hospital',
+    shortName: 'DMCH',
+    shortArea: 'Shahbagh',
     area: 'Secretariate Rd, Shahbagh, Dhaka',
     phone: '02-55165555',
     hotline: '01711-234567',
     emergency: '24/7 Level-1 Trauma, Burn Unit & CCU',
-    beds: 'Available',
+    beds: '150+ ER Beds',
     type: 'Government Super-Specialized',
+    badge: 'Level-1 Trauma Apex',
+    category: 'govt',
   },
   {
+    id: 'square',
     name: 'Square Hospitals Ltd.',
+    shortName: 'Square Hospital',
+    shortArea: 'Panthapath',
     area: '18/F Panthapath, Dhaka',
     phone: '10616',
     hotline: '01713-377775',
     emergency: '24/7 Emergency, Stroke & Cardiac Center',
-    beds: 'Available',
+    beds: '50+ ER Beds',
     type: 'Private Tertiary Care',
+    badge: 'Tertiary Stroke & Heart',
+    category: 'private',
   },
   {
+    id: 'evercare',
     name: 'Evercare Hospital Dhaka',
+    shortName: 'Evercare Hospital',
+    shortArea: 'Bashundhara R/A',
     area: 'Plot 81, Block E, Bashundhara R/A, Dhaka',
     phone: '10678',
     hotline: '09666710678',
     emergency: 'JCI Accredited, 24/7 Critical Care & Trauma',
-    beds: 'Available',
+    beds: '60+ ER Beds',
     type: 'Private Multi-Disciplinary',
+    badge: 'JCI Accredited ER',
+    category: 'private',
   },
   {
+    id: 'united',
     name: 'United Hospital Gulshan',
+    shortName: 'United Hospital',
+    shortArea: 'Gulshan 2',
     area: 'Plot 15, Road 71, Gulshan 2, Dhaka',
     phone: '10666',
     hotline: '01914-001234',
     emergency: '24/7 Comprehensive Cardiac & ER Care',
-    beds: 'Available',
+    beds: '45+ ER Beds',
     type: 'Private Specialized',
+    badge: 'Cardiac & Acute ER',
+    category: 'cardiac',
   },
   {
+    id: 'birdem',
     name: 'BIRDEM General Hospital',
+    shortName: 'BIRDEM Hospital',
+    shortArea: 'Shahbagh',
     area: '122 Kazi Nazrul Islam Ave, Shahbagh, Dhaka',
     phone: '02-9661551',
     hotline: '01730-058888',
     emergency: '24/7 ICU, Nephrology & Emergency Triage',
-    beds: 'Available',
+    beds: '40+ ER Beds',
     type: 'Specialized Endocrine & General',
+    badge: 'Endocrine & ICU Apex',
+    category: 'trauma',
   },
   {
+    id: 'bsmmu',
     name: 'Bangabandhu Sheikh Mujib Medical University (BSMMU)',
+    shortName: 'BSMMU (PG Hospital)',
+    shortArea: 'Shahbagh',
     area: 'Shahbagh, Dhaka',
     phone: '02-9661051',
     hotline: '01712-987654',
     emergency: 'Super-Specialized Research & Emergency ICU',
-    beds: 'Available',
+    beds: '80+ ICU Beds',
     type: 'Public Medical University',
+    badge: 'National Medical Univ.',
+    category: 'govt',
   },
   {
+    id: 'nicvd',
     name: 'National Institute of Cardiovascular Diseases (NICVD)',
+    shortName: 'NICVD Heart Hospital',
+    shortArea: 'Sher-e-Bangla Nagar',
     area: 'Sher-e-Bangla Nagar, Dhaka',
     phone: '02-9122560',
     hotline: '01715-667788',
     emergency: 'National Emergency Cardiac Cath-Lab & CCU',
-    beds: 'Available',
+    beds: '70+ CCU Beds',
     type: 'National Apex Cardiac Center',
+    badge: 'Apex Cardiac & CCU',
+    category: 'cardiac',
   },
   {
+    id: 'kurmitola',
     name: 'Kurmitola General Hospital',
+    shortName: 'Kurmitola General',
+    shortArea: 'Dhaka Cantonment',
     area: 'Dhaka-Mymensingh Rd, Dhaka Cantonment',
     phone: '02-55067201',
     hotline: '01769-010200',
     emergency: '24/7 Acute Trauma & General Emergency Care',
-    beds: 'Available',
+    beds: '65+ ER Beds',
     type: 'Government General Hospital',
+    badge: 'Armed Forces & General',
+    category: 'govt',
   },
 ];
 
@@ -178,6 +219,28 @@ export default function LandingPage() {
   const [openFaq, setOpenFaq] = useState(null);
   const [selectedHospital, setSelectedHospital] = useState(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [hospitalSearch, setHospitalSearch] = useState('');
+  const [hospitalCategory, setHospitalCategory] = useState('all');
+
+  const filteredHospitals = HOSPITALS.filter((h) => {
+    const matchCategory =
+      hospitalCategory === 'all' ||
+      h.category === hospitalCategory ||
+      (hospitalCategory === 'govt' && h.type.includes('Government')) ||
+      (hospitalCategory === 'private' && h.type.includes('Private')) ||
+      (hospitalCategory === 'cardiac' &&
+        (h.emergency.toLowerCase().includes('cardiac') || h.name.toLowerCase().includes('cardio')));
+
+    const q = hospitalSearch.trim().toLowerCase();
+    const matchSearch =
+      !q ||
+      h.name.toLowerCase().includes(q) ||
+      h.area.toLowerCase().includes(q) ||
+      (h.shortArea && h.shortArea.toLowerCase().includes(q)) ||
+      h.emergency.toLowerCase().includes(q);
+
+    return matchCategory && matchSearch;
+  });
 
   useEffect(() => {
     const onScroll = () => setScrolled(window.scrollY > 20);
@@ -593,52 +656,171 @@ export default function LandingPage() {
         </div>
       </section>
 
-      {/* ── CONNECTED HOSPITALS MARQUEE ── */}
-      <section id="hospitals" className="py-16 max-w-7xl mx-auto px-4 sm:px-6 text-center">
-        <span className="text-xs uppercase font-extrabold tracking-widest text-slate-400">
-          Hospital Emergency Network
-        </span>
-        <h2 className="text-2xl sm:text-3xl font-black text-slate-950 dark:text-white tracking-tight mt-2 mb-2">
-          Direct Triage Coordination with Leading Medical Centers
-        </h2>
-        <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 max-w-xl mx-auto mb-8">
-          Click any hospital for direct emergency triage hotline and immediate ambulance dispatch.
-        </p>
+      {/* ── CONNECTED HOSPITALS EMERGENCY NETWORK ── */}
+      <section id="hospitals" className="py-20 max-w-7xl mx-auto px-4 sm:px-6">
+        <div className="text-center max-w-3xl mx-auto mb-10">
+          <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full text-xs font-extrabold uppercase tracking-widest bg-rose-50 dark:bg-rose-950/60 text-rose-600 dark:text-rose-400 border border-rose-200 dark:border-rose-900/60 shadow-sm mb-3">
+            <span className="w-2 h-2 rounded-full bg-rose-500 animate-ping" />
+            <span>Hospital Emergency Network</span>
+          </div>
+          <h2 className="text-2xl sm:text-4xl font-black text-slate-950 dark:text-white tracking-tight mb-3">
+            Direct Triage Coordination with Leading Medical Centers
+          </h2>
+          <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 leading-relaxed">
+            Directly connected with premier trauma centers, tertiary ICUs, and cardiac emergency departments across Dhaka for instant bed verification, direct hotline triage, and prioritized ambulance dispatch.
+          </p>
+        </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          {HOSPITALS.map((h) => (
-            <button
+        {/* ── Filters & Search Toolbar ── */}
+        <div className="mb-8 flex flex-col md:flex-row items-center justify-between gap-3 bg-white dark:bg-slate-900/80 p-2 sm:p-2.5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm">
+          {/* Category Filter Chips */}
+          <div className="flex items-center flex-wrap gap-1.5 w-full md:w-auto">
+            {[
+              { id: 'all', label: `All Centers (${HOSPITALS.length})` },
+              { id: 'cardiac', label: 'Cardiac & Stroke' },
+              { id: 'trauma', label: 'Trauma & ICU' },
+              { id: 'govt', label: 'Government Apex' },
+              { id: 'private', label: 'Private Tertiary' },
+            ].map((cat) => (
+              <button
+                key={cat.id}
+                type="button"
+                onClick={() => setHospitalCategory(cat.id)}
+                className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                  hospitalCategory === cat.id
+                    ? 'bg-rose-600 text-white shadow-md shadow-rose-600/30'
+                    : 'bg-slate-100 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
+                }`}
+              >
+                {cat.label}
+              </button>
+            ))}
+          </div>
+
+          {/* Real-time Search Box */}
+          <div className="relative w-full md:w-72">
+            <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+            <input
+              type="text"
+              value={hospitalSearch}
+              onChange={(e) => setHospitalSearch(e.target.value)}
+              placeholder="Search hospital or area (e.g. Gulshan)..."
+              className="w-full pl-8 pr-7 py-1.5 text-xs rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-rose-500/20 focus:border-rose-500"
+            />
+            {hospitalSearch && (
+              <button
+                type="button"
+                onClick={() => setHospitalSearch('')}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 text-xs font-bold"
+              >
+                ✕
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* ── Clean & Structured Hospital Cards Grid ── */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 text-left">
+          {filteredHospitals.map((h) => (
+            <div
               key={h.name}
-              type="button"
-              onClick={() => setSelectedHospital(h)}
-              className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-rose-500 dark:hover:border-rose-500 hover:shadow-lg transition-all duration-200 text-left flex flex-col justify-between group cursor-pointer active:scale-[0.98]"
+              className="group bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-rose-500/60 dark:hover:border-rose-500/60 rounded-2xl p-4 sm:p-5 flex flex-col justify-between shadow-sm hover:shadow-xl transition-all duration-300 hover:-translate-y-1"
             >
-              <div className="flex items-start gap-3 mb-2">
-                <div className="w-9 h-9 rounded-xl bg-rose-50 dark:bg-rose-950/60 text-rose-600 flex items-center justify-center shrink-0 group-hover:bg-rose-600 group-hover:text-white transition-colors">
-                  <Hospital size={18} />
+              <div>
+                {/* Card Top Row: Icon + Area Pill + Direct Call Button */}
+                <div className="flex items-center justify-between gap-2 mb-3">
+                  <div className="flex items-center gap-2">
+                    <div className="w-10 h-10 rounded-xl bg-rose-50 dark:bg-rose-950/60 text-rose-600 flex items-center justify-center shrink-0 border border-rose-100 dark:border-rose-900/60 group-hover:scale-105 group-hover:bg-rose-600 group-hover:text-white transition-all">
+                      <Hospital size={19} />
+                    </div>
+                    <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700/80">
+                      📍 {h.shortArea}
+                    </span>
+                  </div>
+
+                  <a
+                    href={`tel:${h.hotline.replace(/[^0-9]/g, '')}`}
+                    onClick={(e) => e.stopPropagation()}
+                    className="w-8 h-8 rounded-lg bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-600 hover:text-white flex items-center justify-center border border-emerald-200 dark:border-emerald-800 transition-colors shadow-sm"
+                    title={`Direct ER Call: ${h.hotline}`}
+                  >
+                    <Phone size={13} />
+                  </a>
                 </div>
-                <div className="flex-1 min-w-0">
-                  <h3 className="text-xs sm:text-sm font-bold text-slate-900 dark:text-slate-100 group-hover:text-rose-600 dark:group-hover:text-rose-400 transition-colors line-clamp-2">
-                    {h.name}
-                  </h3>
-                  <p className="text-[11px] text-slate-400 truncate mt-0.5">
-                    {h.area}
+
+                {/* Hospital Badge */}
+                <div className="mb-2">
+                  <span className="inline-block px-2 py-0.5 rounded text-[10px] font-extrabold uppercase tracking-wider text-rose-700 dark:text-rose-400 bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-900/60">
+                    {h.badge || h.type}
+                  </span>
+                </div>
+
+                {/* Hospital Full Title */}
+                <h3
+                  onClick={() => setSelectedHospital(h)}
+                  className="font-bold text-sm text-slate-900 dark:text-white group-hover:text-rose-600 dark:group-hover:text-rose-400 transition-colors line-clamp-2 cursor-pointer mb-1 leading-snug"
+                  title={h.name}
+                >
+                  {h.name}
+                </h3>
+
+                {/* Street Address */}
+                <div className="flex items-center gap-1.5 text-[11px] text-slate-400 dark:text-slate-500 mb-2 truncate">
+                  <MapPin size={11} className="shrink-0 text-slate-400" />
+                  <span className="truncate">{h.area}</span>
+                </div>
+
+                {/* Emergency Capability Snippet */}
+                <div className="mb-3">
+                  <p className="text-[11px] font-medium text-slate-600 dark:text-slate-400 bg-slate-50 dark:bg-slate-800/60 p-2 rounded-xl border border-slate-100 dark:border-slate-800 line-clamp-2">
+                    {h.emergency}
                   </p>
                 </div>
               </div>
 
-              <div className="mt-3 pt-2.5 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-[11px]">
-                <span className="text-emerald-600 dark:text-emerald-400 font-semibold flex items-center gap-1">
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                  24/7 Triage Ready
+              {/* Card Footer: Live Status & Details Button */}
+              <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-[11px]">
+                <span className="text-emerald-600 dark:text-emerald-400 font-semibold flex items-center gap-1 text-[10px]">
+                  <span className="relative flex h-2 w-2">
+                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
+                    <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
+                  </span>
+                  <span>24/7 Triage Ready</span>
                 </span>
-                <span className="text-rose-600 dark:text-rose-400 font-bold group-hover:translate-x-0.5 transition-transform flex items-center">
-                  Details & Booking →
-                </span>
+
+                <button
+                  type="button"
+                  onClick={() => setSelectedHospital(h)}
+                  className="font-bold text-rose-600 dark:text-rose-400 hover:text-rose-700 dark:hover:text-rose-300 flex items-center gap-0.5 group-hover:translate-x-0.5 transition-transform cursor-pointer"
+                >
+                  <span>Details</span>
+                  <ChevronRight size={13} />
+                </button>
               </div>
-            </button>
+            </div>
           ))}
         </div>
+
+        {/* Empty Search State */}
+        {filteredHospitals.length === 0 && (
+          <div className="py-12 px-4 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-center shadow-sm max-w-md mx-auto">
+            <Hospital size={36} className="mx-auto text-slate-400 mb-2" />
+            <p className="text-sm font-bold text-slate-800 dark:text-slate-200">No medical center found</p>
+            <p className="text-xs text-slate-400 mt-1">
+              Try searching with another keyword (e.g. Shahbagh, Panthapath) or reset filters.
+            </p>
+            <button
+              type="button"
+              onClick={() => {
+                setHospitalSearch('');
+                setHospitalCategory('all');
+              }}
+              className="mt-3 px-4 py-1.5 rounded-xl text-xs font-bold bg-rose-600 text-white hover:bg-rose-500 transition-colors shadow-md shadow-rose-600/30"
+            >
+              Reset Filters
+            </button>
+          </div>
+        )}
 
         {/* Hospital Detail Emergency Modal */}
         {selectedHospital && (
