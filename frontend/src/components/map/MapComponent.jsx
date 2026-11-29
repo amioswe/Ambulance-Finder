@@ -23,6 +23,8 @@ export default function MapComponent({
   hospitalLocation = null,
   hospitals = [],
   onHospitalClick = null,
+  ambulances = [],
+  onAmbulanceClick = null,
   route: customRoute = null,
   phaseKey = '',
   height = '100%',
@@ -75,7 +77,8 @@ export default function MapComponent({
       hospitalLocation={hospitalLocation}
       hospitals={hospitals}
       onHospitalClick={onHospitalClick}
-      ambulances={[]}
+      ambulances={ambulances}
+      onAmbulanceClick={onAmbulanceClick}
       route={route}
       phaseKey={phaseKey}
       height={height}

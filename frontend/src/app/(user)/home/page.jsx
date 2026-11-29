@@ -12,7 +12,8 @@ import AmbulanceCard from '@/components/ambulance/AmbulanceCard';
 import { useGeolocation } from '@/hooks/useGeolocation';
 import { ambulanceAPI } from '@/lib/api';
 import { subscribeToAmbulanceLocation } from '@/lib/firebaseTracking';
-import { getNearbyHospitals, fetchRealNearbyHospitals } from '@/lib/hospitalData';
+import { getNearbyHospitals, fetchRealNearbyHospitals, generateNearbyAmbulances } from '@/lib/hospitalData';
+export { generateNearbyAmbulances };
 
 const MapView = dynamic(() => import('@/components/map/MapView'), {
   ssr: false,
@@ -30,56 +31,6 @@ const FILTER_TYPES = [
   { id: 'Advanced', label: 'Advanced', icon: '🚨' },
   { id: 'ICU', label: 'ICU', icon: '🏥' },
 ];
-
-// Dynamic nearby ambulance generator: situates emergency fleet right around user's chosen location
-export const generateNearbyAmbulances = (lat, lng, areaLabel = '') => {
-  const userLat = typeof lat === 'number' ? lat : 23.8103;
-  const userLng = typeof lng === 'number' ? lng : 90.4125;
-
-  const baseUnits = [
-    { id: 'amb-1', num: 'AMB-001', type: 'Basic',    driver: 'Rahim Ahmed',   rating: 4.8, dLat:  0.0052, dLng: -0.0054 },
-    { id: 'amb-2', num: 'AMB-002', type: 'Advanced', driver: 'Karim Hossain', rating: 4.9, dLat: -0.0085, dLng:  0.0092 },
-    { id: 'amb-3', num: 'AMB-003', type: 'ICU',      driver: 'Jamal Uddin',   rating: 4.9, dLat:  0.0128, dLng:  0.0115 },
-    { id: 'amb-4', num: 'AMB-004', type: 'Basic',    driver: 'Sajid Mia',     rating: 4.7, dLat: -0.0155, dLng: -0.0135 },
-    { id: 'amb-5', num: 'AMB-005', type: 'Advanced', driver: 'Tanvir Hasan',  rating: 4.8, dLat:  0.0195, dLng: -0.0175 },
-    { id: 'amb-6', num: 'AMB-006', type: 'ICU',      driver: 'Nayeem Islam',  rating: 4.9, dLat: -0.0042, dLng: -0.0088 },
-    { id: 'amb-7', num: 'AMB-007', type: 'Basic',    driver: 'Shakil Khan',   rating: 4.8, dLat:  0.0098, dLng: -0.0122 },
-    { id: 'amb-8', num: 'AMB-008', type: 'Advanced', driver: 'Mehedi Hasan',  rating: 4.9, dLat: -0.0210, dLng:  0.0185 },
-  ];
-
-  return baseUnits.map((u, idx) => {
-    const ambLat = Number((userLat + u.dLat).toFixed(6));
-    const ambLng = Number((userLng + u.dLng).toFixed(6));
-
-    // Precise Haversine distance in km
-    const R = 6371;
-    const dLatRad = (ambLat - userLat) * (Math.PI / 180);
-    const dLngRad = (ambLng - userLng) * (Math.PI / 180);
-    const a =
-      Math.sin(dLatRad / 2) * Math.sin(dLatRad / 2) +
-      Math.cos(userLat * (Math.PI / 180)) * Math.cos(ambLat * (Math.PI / 180)) *
-      Math.sin(dLngRad / 2) * Math.sin(dLngRad / 2);
-    const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-    const distance = Number((R * c).toFixed(1));
-    const estimatedTime = Math.max(3, Math.round(distance * 3.2));
-
-    return {
-      _id: u.id,
-      id: u.id,
-      vehicleNumber: u.num,
-      type: u.type,
-      status: idx === 3 ? 'Busy' : 'Available',
-      driver: u.driver,
-      rating: u.rating,
-      lat: ambLat,
-      lng: ambLng,
-      location: { lat: ambLat, lng: ambLng },
-      distance: distance > 0 ? distance : 0.8,
-      estimatedTime,
-      hospital: areaLabel ? `${areaLabel} Trauma ER` : 'Local Emergency Hospital',
-    };
-  });
-};
 
 export default function HomePage() {
   const { location, getLocation, setManualLocation, loading: geoLoading, error: geoError } = useGeolocation();

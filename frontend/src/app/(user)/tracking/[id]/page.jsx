@@ -16,7 +16,7 @@ import {
   updateUserLiveLocation,
   completeOrCancelTrip,
 } from '@/lib/firebaseTracking';
-import { getNearbyHospitals, TOP_HOSPITALS, fetchRealNearbyHospitals } from '@/lib/hospitalData';
+import { getNearbyHospitals, TOP_HOSPITALS, fetchRealNearbyHospitals, generateNearbyAmbulances } from '@/lib/hospitalData';
 import { Play, Pause, RotateCcw, Navigation, CheckCircle2, Phone, Hospital, ChevronRight, AlertCircle } from 'lucide-react';
 
 // Leaflet map — no SSR
@@ -93,6 +93,7 @@ export default function TrackingPage() {
 
   // Trip Phase: 'pickup' (Driver -> Patient) or 'hospital' (Patient -> Hospital)
   const [tripPhase, setTripPhase] = useState('pickup');
+  const [selectedAmbulanceUnit, setSelectedAmbulanceUnit] = useState(null);
   const [osmHospitals, setOsmHospitals] = useState([]);
   const nearbyHospitals = useMemo(() => {
     if (osmHospitals.length > 0) return osmHospitals;
@@ -100,6 +101,13 @@ export default function TrackingPage() {
   }, [osmHospitals, patientPos?.lat, patientPos?.lng, pickupAddress]);
   const [selectedHospital, setSelectedHospital] = useState(DEFAULT_HOSPITAL);
   const hasExplicitHospitalRef = useRef(false);
+
+  // Dynamic nearby ambulance fleet situated around patient pickup location
+  const nearbyAmbulances = useMemo(() => {
+    const lat = patientPos?.lat ?? userCurrentPos?.lat ?? 23.8103;
+    const lng = patientPos?.lng ?? userCurrentPos?.lng ?? 90.4125;
+    return generateNearbyAmbulances(lat, lng, pickupAddress);
+  }, [patientPos?.lat, patientPos?.lng, userCurrentPos?.lat, userCurrentPos?.lng, pickupAddress]);
 
   // Fetch real nearby OSM hospitals around patient location
   useEffect(() => {
@@ -703,6 +711,52 @@ export default function TrackingPage() {
     }
   };
 
+  // 1-Click Select / Dispatch Any Nearby Ambulance on the Map
+  const handleSelectAmbulance = useCallback((amb) => {
+    if (!amb) return;
+    pauseLiveMovement();
+    setSelectedAmbulanceUnit(amb);
+    const ambLat = amb.lat || amb.location?.lat;
+    const ambLng = amb.lng || amb.location?.lng;
+    if (ambLat && ambLng) {
+      const newPos = { lat: ambLat, lng: ambLng };
+      setDriverPos(newPos);
+      setBooking((prev) => ({
+        ...prev,
+        driver: {
+          name: amb.driver?.name || (typeof amb.driver === 'string' ? amb.driver : 'Assigned Driver'),
+          phone: amb.driver?.phone || '01942809157',
+          rating: amb.rating || 4.9,
+          vehicle_number: amb.vehicleNumber || 'DHA-AMB-4421',
+        },
+      }));
+      if (tripPhase === 'pickup' && patientPos) {
+        lastRouteTargetRef.current = '';
+        fetchRoadRoute(newPos, patientPos);
+      } else if (tripPhase === 'hospital' && selectedHospital) {
+        lastRouteTargetRef.current = '';
+        fetchRoadRoute(newPos, { lat: selectedHospital.lat, lng: selectedHospital.lng });
+      }
+      try {
+        updateDriverLiveLocation(id || 'active_trip', {
+          lat: ambLat,
+          lng: ambLng,
+          speed: 38,
+          heading: 0,
+          status: tripPhase === 'pickup' ? 'En Route' : 'Heading to Hospital',
+        });
+        updateAmbulanceLocation(id || 'active_trip', {
+          lat: ambLat,
+          lng: ambLng,
+          speed: 38,
+          heading: 0,
+          status: tripPhase === 'pickup' ? 'En Route' : 'Heading to Hospital',
+          source: `Unit ${amb.vehicleNumber} dispatched by user`,
+        });
+      } catch {}
+    }
+  }, [id, tripPhase, patientPos, selectedHospital, fetchRoadRoute]);
+
   useEffect(() => {
     return () => {
       if (simIntervalRef.current) clearInterval(simIntervalRef.current);
@@ -935,6 +989,57 @@ export default function TrackingPage() {
           </div>
         </div>
 
+        {/* ── Nearby Available Ambulance Fleet Selector (1-Click Switch / Dispatch) ── */}
+        <div className="bg-white p-3.5 rounded-2xl border border-gray-200/80 shadow-xs">
+          <div className="flex items-center justify-between mb-2.5">
+            <span className="text-xs font-bold text-gray-700 flex items-center gap-1.5">
+              <span className="text-rose-600 font-bold">🚑</span>
+              Nearby Ambulances in Area:
+            </span>
+            <span className="text-[11px] text-gray-400">Tap vehicle on map or below to select/dispatch</span>
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+            {nearbyAmbulances.slice(0, 4).map((amb) => {
+              const vNum = amb.vehicleNumber;
+              const isSelected = (booking?.driver?.vehicle_number === vNum) || (selectedAmbulanceUnit?.vehicleNumber === vNum);
+              return (
+                <button
+                  key={amb.id || amb._id}
+                  type="button"
+                  onClick={() => handleSelectAmbulance(amb)}
+                  className={`p-2.5 rounded-xl text-left border transition-all text-xs flex flex-col justify-between ${
+                    isSelected
+                      ? 'border-rose-500 bg-rose-50/80 text-rose-900 ring-2 ring-rose-200 shadow-xs'
+                      : 'border-gray-200 bg-gray-50/50 hover:bg-gray-100 text-gray-700'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-1">
+                    <span className="font-bold text-[11.5px] leading-tight flex items-center gap-1">
+                      <span>🚑</span>
+                      <span>{vNum}</span>
+                    </span>
+                    <span className="text-[9.5px] font-bold text-rose-700 bg-rose-100/70 px-1.5 py-0.5 rounded-full shrink-0">
+                      {amb.distance} km
+                    </span>
+                  </div>
+                  <div className="text-[10px] text-gray-500 truncate mt-1">
+                    Driver: {typeof amb.driver === 'object' ? amb.driver?.name : amb.driver}
+                  </div>
+                  <div className="mt-1 flex items-center justify-between">
+                    <span className="text-[9.5px] font-semibold text-gray-400">{amb.type} Unit</span>
+                    {isSelected ? (
+                      <span className="text-[9px] font-bold text-rose-600">✓ Dispatched</span>
+                    ) : (
+                      <span className="text-[9px] font-bold text-blue-600 hover:underline">Select ➔</span>
+                    )}
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
         {/* ── Live Motion Controller Bar ── */}
         <div className={`text-white rounded-2xl p-3.5 shadow-md flex flex-wrap items-center justify-between gap-3 ${
           tripPhase === 'hospital'
@@ -1074,6 +1179,8 @@ export default function TrackingPage() {
             hospitalLocation={selectedHospital}
             hospitals={nearbyHospitals}
             onHospitalClick={proceedToHospital}
+            ambulances={nearbyAmbulances}
+            onAmbulanceClick={handleSelectAmbulance}
             route={roadRoute}
             phaseKey={`${tripPhase}-${selectedHospital.id}`}
             height="100%"

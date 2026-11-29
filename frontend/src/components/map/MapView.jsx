@@ -790,6 +790,24 @@ export default function MapView({
                   {amb.distance !== undefined && (
                     <p className="text-blue-600 font-semibold text-xs mt-0.5">📍 {amb.distance} km away</p>
                   )}
+                  <div className="mt-2 pt-2 border-t border-gray-100 flex flex-col gap-1">
+                    {onAmbulanceClick ? (
+                      <button
+                        type="button"
+                        onClick={() => onAmbulanceClick(amb)}
+                        className="w-full flex items-center justify-center gap-1 text-[11px] font-bold bg-rose-600 hover:bg-rose-700 text-white py-1.5 px-3 rounded-lg transition shadow-xs cursor-pointer"
+                      >
+                        🚑 Select / Dispatch This Unit
+                      </button>
+                    ) : (
+                      <a
+                        href={`/request?ambulanceType=${encodeURIComponent(amb.type || 'Basic')}&vehicle=${encodeURIComponent(vNum)}&lat=${effectiveUserLoc?.lat || 23.8103}&lng=${effectiveUserLoc?.lng || 90.4125}`}
+                        className="w-full flex items-center justify-center gap-1 text-[11px] font-bold bg-rose-600 hover:bg-rose-700 text-white py-1.5 px-3 rounded-lg transition shadow-xs text-center"
+                      >
+                        🚑 Request This Ambulance
+                      </a>
+                    )}
+                  </div>
                 </div>
               </Popup>
             </Marker>
