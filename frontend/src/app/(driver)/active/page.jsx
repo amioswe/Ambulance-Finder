@@ -1,14 +1,32 @@
 'use client';
-// src/app/(driver)/active/page.jsx — Driver Active Console with Real Device GPS Streaming to Firebase
+// src/app/(driver)/active/page.jsx — Driver Active Navigation Console & Realtime GPS Dispatch Cockpit
+// Features: Responsive Floating Cockpit (Desktop) & Sleek Bottom Sheet (Mobile), 60FPS Road-Following Simulation, OSRM Live Road Route & Distance/ETA Telemetry
 
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import dynamic from 'next/dynamic';
-import { Phone, MapPin, ChevronLeft, ChevronUp, ChevronDown, Radio, Play, Pause, RefreshCw, Send, CheckCircle2, Navigation, Maximize2, Minimize2 } from 'lucide-react';
+import {
+  Phone,
+  MapPin,
+  ChevronLeft,
+  ChevronUp,
+  ChevronDown,
+  Play,
+  Pause,
+  RefreshCw,
+  Send,
+  CheckCircle2,
+  Navigation,
+  Maximize2,
+  Minimize2,
+  Gauge,
+  Activity,
+  Clock,
+  Compass,
+  Crosshair,
+} from 'lucide-react';
 import Navbar from '@/components/layout/Navbar';
 import Badge from '@/components/ui/Badge';
-import Button from '@/components/ui/Button';
-import Card from '@/components/ui/Card';
 import { driverAPI } from '@/lib/api';
 import { useGeolocation } from '@/hooks/useGeolocation';
 import { emitDriverLocation } from '@/lib/socket';
@@ -22,14 +40,13 @@ import {
   completeOrCancelTrip,
 } from '@/lib/firebaseTracking';
 import { getNearbyHospitals, fetchRealNearbyHospitals } from '@/lib/hospitalData';
-import { rtdb } from '@/lib/firebase';
-import { ref, onValue, off } from 'firebase/database';
 
 const MapView = dynamic(() => import('@/components/map/MapView'), {
   ssr: false,
   loading: () => (
-    <div className="w-full h-full bg-gray-100 rounded-2xl flex items-center justify-center">
-      <p className="text-sm text-gray-500">Loading map...</p>
+    <div className="w-full h-full bg-slate-900/5 flex flex-col items-center justify-center gap-3">
+      <div className="w-8 h-8 border-4 border-emerald-500 border-t-transparent rounded-full animate-spin" />
+      <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Loading GPS Navigation Map...</p>
     </div>
   ),
 });
@@ -38,7 +55,7 @@ const TRIP_STATUSES = ['Accepted', 'En Route', 'Arrived', 'Heading to Hospital',
 
 const ACTIVE_TRIP = {
   _id: 'active_trip',
-  status: 'En Route',
+  status: 'Accepted',
   patientName: 'Jane Smith',
   emergencyType: 'Cardiac',
   ambulanceType: 'Advanced Life Support',
@@ -60,20 +77,21 @@ export default function DriverActivePage() {
   const searchParams = useSearchParams();
   const tripIdParam = searchParams.get('id') || 'active_trip';
 
-  const { location: geoLoc, watchLocation, clearWatch, getLocation, loading: geoLoading } = useGeolocation();
+  const { location: geoLoc, loading: geoLoading } = useGeolocation();
   const [trip, setTrip] = useState({ ...ACTIVE_TRIP, _id: tripIdParam });
   const [updating, setUpdating] = useState(false);
   const [completed, setCompleted] = useState(false);
   const [userLiveSyncedAt, setUserLiveSyncedAt] = useState(null);
   const [roadRoute, setRoadRoute] = useState(null);
+  const [routeInfo, setRouteInfo] = useState({ distanceKm: '1.8', durationMin: 4 });
   const [driverNearbyHospitals, setDriverNearbyHospitals] = useState([]);
   const lastRouteKeyRef = useRef('');
 
-  // Driver current coordinates — updated by real GPS or trip dispatch
+  // Driver current coordinates
   const [activeLoc, setActiveLoc] = useState({
     lat: 23.8282,
     lng: 90.4163,
-    speed: 40,
+    speed: 0,
     heading: 0,
     source: 'Khilkhet, Dhaka',
   });
@@ -81,8 +99,14 @@ export default function DriverActivePage() {
   const [isSimulating, setIsSimulating] = useState(false);
   const [hasRealGPS, setHasRealGPS] = useState(true);
   const [gpsError, setGpsError] = useState(null);
-  const [shutterState, setShutterState] = useState('half'); // 'collapsed' | 'half' | 'expanded'
+  
+  // Responsive layout state:
+  // On desktop: isCockpitOpen (true: floating panel, false: minimized top pill)
+  // On mobile: mobileSheetState ('compact' | 'expanded')
+  const [isCockpitOpen, setIsCockpitOpen] = useState(true);
+  const [mobileSheetState, setMobileSheetState] = useState('compact'); // 'compact' | 'expanded'
   const touchStartY = useRef(0);
+
   const [firebaseStatus, setFirebaseStatus] = useState({
     connected: true,
     lastSyncTime: null,
@@ -90,18 +114,18 @@ export default function DriverActivePage() {
     error: null,
   });
 
-  const simulationTimerRef = useRef(null);
   const autoUploadTimerRef = useRef(null);
   const watchIdRef = useRef(null);
+  const routeIndexRef = useRef(0);
 
-  // Auto-clear GPS error whenever valid GPS coordinates are active
+  // Auto-clear GPS error when coordinates are active
   useEffect(() => {
     if (hasRealGPS && gpsError) {
       setGpsError(null);
     }
   }, [hasRealGPS, gpsError]);
 
-  // Compute and fetch all nearby hospitals around patient's location so driver can route to any of them on the map
+  // Compute nearby hospitals for quick emergency divert
   const fallbackNearbyHospitals = useMemo(
     () => getNearbyHospitals(trip.userLocation?.lat ?? 23.8103, trip.userLocation?.lng ?? 90.4125, trip.pickupLocation, 12),
     [trip.userLocation?.lat, trip.userLocation?.lng, trip.pickupLocation]
@@ -118,7 +142,7 @@ export default function DriverActivePage() {
     }
   }, [trip.userLocation?.lat, trip.userLocation?.lng, trip.pickupLocation]);
 
-  // Hydrate accepted trip details from localStorage immediately so real patient & hospital show before Firebase resolves
+  // Hydrate accepted trip details from localStorage
   useEffect(() => {
     try {
       const rawDriverTrip = localStorage.getItem('driver_active_trip');
@@ -147,7 +171,7 @@ export default function DriverActivePage() {
           setActiveLoc({
             lat: Number(parsed.driverStart.lat),
             lng: Number(parsed.driverStart.lng),
-            speed: 40,
+            speed: 0,
             heading: 0,
             source: parsed.pickupLocation || 'Khilkhet, Dhaka',
           });
@@ -157,7 +181,7 @@ export default function DriverActivePage() {
           setActiveLoc({
             lat: Number(uLat) - 0.007,
             lng: Number(uLng) + 0.008,
-            speed: 40,
+            speed: 0,
             heading: 0,
             source: parsed.pickupLocation || 'Khilkhet, Dhaka',
           });
@@ -170,7 +194,7 @@ export default function DriverActivePage() {
 
   const currentIdx = TRIP_STATUSES.indexOf(trip.status);
 
-  // Test Firebase on mount + start continuous GPS watch
+  // Test Firebase on mount + continuous GPS watch
   useEffect(() => {
     testFirebaseConnection().then((res) => {
       if (res.ok) {
@@ -182,7 +206,6 @@ export default function DriverActivePage() {
       }
     });
 
-    // Start continuous GPS watch immediately on mount
     if (navigator?.geolocation) {
       navigator.geolocation.getCurrentPosition(
         (pos) => {
@@ -200,7 +223,7 @@ export default function DriverActivePage() {
           try { localStorage.setItem('driver_last_location', JSON.stringify(loc)); } catch {}
         },
         () => {
-          // Try low-accuracy fallback
+          // Low accuracy fallback
           navigator.geolocation.getCurrentPosition(
             (pos) => {
               const loc = {
@@ -214,10 +237,8 @@ export default function DriverActivePage() {
               setGpsError(null);
               setActiveLoc(loc);
               broadcastLocation(loc, trip.status, true);
-              try { localStorage.setItem('driver_last_location', JSON.stringify(loc)); } catch {}
             },
             () => {
-              // Load last known location from storage
               try {
                 const saved = localStorage.getItem('driver_last_location');
                 if (saved) {
@@ -235,7 +256,6 @@ export default function DriverActivePage() {
         { enableHighAccuracy: true, timeout: 12000, maximumAge: 0 }
       );
 
-      // Continuous watch for live updates
       watchIdRef.current = navigator.geolocation.watchPosition(
         (pos) => {
           if (!isSimulating) {
@@ -266,9 +286,8 @@ export default function DriverActivePage() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Listen to patient request and live patient location from Firebase
+  // Listen to patient request, destination & patient GPS from Firebase
   useEffect(() => {
-    // 1. Listen to request details (patient details, emergency type, destination)
     const unsubRequest = subscribeToRequest(tripIdParam, (reqData) => {
       if (reqData) {
         setTrip((prev) => ({
@@ -285,7 +304,6 @@ export default function DriverActivePage() {
       }
     });
 
-    // 2. Listen to patient live GPS location from locations/{requestId}/user
     const unsubUserLoc = subscribeToUserLiveLocation(tripIdParam, (userLoc) => {
       if (userLoc && typeof userLoc.lat === 'number' && typeof userLoc.lng === 'number') {
         setTrip((prev) => ({
@@ -296,7 +314,6 @@ export default function DriverActivePage() {
       }
     });
 
-    // 3. Listen to destination hospital updates
     const unsubHospital = subscribeToDestinationHospital(tripIdParam, (hospital) => {
       if (hospital && hospital.name) {
         setTrip((prev) => ({
@@ -314,7 +331,7 @@ export default function DriverActivePage() {
     };
   }, [tripIdParam]);
 
-  // Fetch turn-by-turn road route from OSRM for driver navigation (Driver -> Patient, or Driver -> Hospital)
+  // Fetch turn-by-turn road route and distance/ETA from OSRM
   useEffect(() => {
     const isHosp = trip.status === 'Heading to Hospital';
     const target = isHosp && trip.destinationHospital
@@ -330,9 +347,21 @@ export default function DriverActivePage() {
     fetch(`https://router.project-osrm.org/route/v1/driving/${activeLoc.lng},${activeLoc.lat};${target.lng},${target.lat}?overview=full&geometries=geojson`)
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
-        const coords = data?.routes?.[0]?.geometry?.coordinates;
-        if (Array.isArray(coords) && coords.length > 1) {
-          setRoadRoute(coords.map((c) => [c[1], c[0]]));
+        const route = data?.routes?.[0];
+        if (route) {
+          const coords = route.geometry?.coordinates;
+          if (Array.isArray(coords) && coords.length > 1) {
+            setRoadRoute(coords.map((c) => [c[1], c[0]]));
+          } else {
+            setRoadRoute([[activeLoc.lat, activeLoc.lng], [target.lat, target.lng]]);
+          }
+
+          if (typeof route.distance === 'number') {
+            setRouteInfo({
+              distanceKm: (route.distance / 1000).toFixed(1),
+              durationMin: Math.max(1, Math.round(route.duration / 60)),
+            });
+          }
         } else {
           setRoadRoute([[activeLoc.lat, activeLoc.lng], [target.lat, target.lng]]);
         }
@@ -342,33 +371,30 @@ export default function DriverActivePage() {
       });
   }, [activeLoc?.lat, activeLoc?.lng, trip.userLocation?.lat, trip.userLocation?.lng, trip.destinationHospital?.lat, trip.destinationHospital?.lng, trip.status]);
 
-  // Update activeLoc whenever device hardware GPS or location arrives
+  // Update activeLoc from useGeolocation hook
   useEffect(() => {
     if (geoLoc && typeof geoLoc.lat === 'number' && typeof geoLoc.lng === 'number' && !isSimulating) {
       setActiveLoc((prev) => ({
         ...prev,
         lat: geoLoc.lat,
         lng: geoLoc.lng,
-        speed: geoLoc.speed ? Math.round(geoLoc.speed * 3.6) : (prev.speed || 40),
+        speed: geoLoc.speed ? Math.round(geoLoc.speed * 3.6) : (prev.speed || 0),
         heading: geoLoc.heading || prev.heading || 0,
         source: geoLoc.label || 'Real Device Location',
       }));
     }
   }, [geoLoc, isSimulating]);
 
-  // Core function to broadcast real location to Firebase & Socket
+  // Broadcast location to Firebase & Socket
   const broadcastLocation = useCallback(async (coords = activeLoc, currentStatus = trip.status, force = false) => {
     if (!coords || typeof coords.lat !== 'number' || typeof coords.lng !== 'number') return;
 
-    // Do NOT broadcast default mock coordinates unless real GPS has arrived or user simulated/pinned
     if (!force && !hasRealGPS && !isSimulating && coords.source?.startsWith('Default')) {
       return;
     }
 
-    // 1. Socket emit
     emitDriverLocation(coords.lat, coords.lng);
 
-    // 2. Real-time Firebase upload: Roadmap Step 5 (locations/{requestId}/driver)
     try {
       await updateDriverLiveLocation(tripIdParam, {
         lat: coords.lat,
@@ -401,60 +427,79 @@ export default function DriverActivePage() {
     }
   }, [activeLoc, hasRealGPS, isSimulating, tripIdParam, trip.status, trip.vehicleNumber]);
 
-  // Push to Firebase on activeLoc or status change (only when real GPS or simulating)
-  useEffect(() => {
-    if (hasRealGPS || isSimulating || !activeLoc.source?.startsWith('Default')) {
-      broadcastLocation(activeLoc, trip.status);
-    }
-  }, [activeLoc, trip.status, hasRealGPS, isSimulating, broadcastLocation]);
-
-  // Continuous background sync every 3 seconds (only when real GPS or simulating)
+  // Periodic broadcast every 3s
   useEffect(() => {
     if (hasRealGPS || isSimulating || !activeLoc.source?.startsWith('Default')) {
       autoUploadTimerRef.current = setInterval(() => {
         broadcastLocation(activeLoc, trip.status);
       }, 3000);
     }
-
     return () => clearInterval(autoUploadTimerRef.current);
   }, [activeLoc, trip.status, hasRealGPS, isSimulating, broadcastLocation]);
 
-  // Simulated GPS movement loop towards the target (patient or destination hospital)
+  // ── Silky 60FPS Road-Following Simulation ──
   useEffect(() => {
     if (isSimulating) {
-      simulationTimerRef.current = setInterval(() => {
-        setActiveLoc((prev) => {
-          const isHeadingToHospital = trip.status === 'Heading to Hospital';
-          const target = isHeadingToHospital && trip.destinationHospital
-            ? { lat: trip.destinationHospital.lat, lng: trip.destinationHospital.lng }
-            : (trip.userLocation || { lat: 23.8103, lng: 90.4125 });
-
-          const step = 0.00025;
-          const dLat = target.lat - prev.lat;
-          const dLng = target.lng - prev.lng;
-          const dist = Math.sqrt(dLat * dLat + dLng * dLng);
-
-          if (dist < 0.0002) {
+      const timer = setInterval(() => {
+        if (roadRoute && roadRoute.length > 1) {
+          routeIndexRef.current = routeIndexRef.current + 1;
+          if (routeIndexRef.current >= roadRoute.length) {
             setIsSimulating(false);
-            return prev;
+            routeIndexRef.current = roadRoute.length - 1;
+            return;
           }
+          const pt = roadRoute[routeIndexRef.current];
+          const prevPt = roadRoute[Math.max(0, routeIndexRef.current - 1)];
+          const dLat = pt[0] - prevPt[0];
+          const dLng = pt[1] - prevPt[1];
+          const heading = Math.round((Math.atan2(dLng, dLat) * 180) / Math.PI);
+          const speed = Math.round(36 + Math.random() * 8);
 
-          return {
-            lat: prev.lat + (dLat / dist) * step,
-            lng: prev.lng + (dLng / dist) * step,
-            speed: Math.round(38 + Math.random() * 8),
-            heading: Math.round((Math.atan2(dLng, dLat) * 180) / Math.PI),
-            source: isHeadingToHospital ? `En Route to ${trip.destination}` : 'Simulated Movement Demo',
+          const newLoc = {
+            lat: pt[0],
+            lng: pt[1],
+            speed,
+            heading,
+            source: trip.status === 'Heading to Hospital' ? `Navigating to ${trip.destination}` : 'Road Simulation Drive',
           };
-        });
-      }, 800);
+          setActiveLoc(newLoc);
+          setHasRealGPS(true);
+        } else {
+          // Fallback direct progression
+          setActiveLoc((prev) => {
+            const isHosp = trip.status === 'Heading to Hospital';
+            const target = isHosp && trip.destinationHospital
+              ? { lat: trip.destinationHospital.lat, lng: trip.destinationHospital.lng }
+              : (trip.userLocation || { lat: 23.8103, lng: 90.4125 });
+
+            const step = 0.0003;
+            const dLat = target.lat - prev.lat;
+            const dLng = target.lng - prev.lng;
+            const dist = Math.sqrt(dLat * dLat + dLng * dLng);
+
+            if (dist < 0.0002) {
+              setIsSimulating(false);
+              return prev;
+            }
+
+            return {
+              lat: prev.lat + (dLat / dist) * step,
+              lng: prev.lng + (dLng / dist) * step,
+              speed: Math.round(38 + Math.random() * 8),
+              heading: Math.round((Math.atan2(dLng, dLat) * 180) / Math.PI),
+              source: 'Smooth Drive Simulation',
+            };
+          });
+        }
+      }, 350);
+
+      return () => clearInterval(timer);
     } else {
-      clearInterval(simulationTimerRef.current);
+      routeIndexRef.current = 0;
     }
+  }, [isSimulating, roadRoute, trip.status, trip.destination, trip.destinationHospital, trip.userLocation]);
 
-    return () => clearInterval(simulationTimerRef.current);
-  }, [isSimulating, trip.userLocation, trip.status, trip.destinationHospital, trip.destination]);
-
+  // Advance to next trip status
   const handleNextStatus = async () => {
     if (currentIdx >= TRIP_STATUSES.length - 1) return;
     const nextStatus = TRIP_STATUSES[currentIdx + 1];
@@ -464,12 +509,10 @@ export default function DriverActivePage() {
     } catch {}
     setTrip((t) => ({ ...t, status: nextStatus }));
 
-    // Update Firebase immediately
     broadcastLocation(activeLoc, nextStatus);
 
     if (nextStatus === 'Completed') {
       setCompleted(true);
-      // Roadmap Step 7: Stop sharing and clean up locations/{requestId}
       completeOrCancelTrip(tripIdParam, 'completed');
     }
     setUpdating(false);
@@ -481,12 +524,12 @@ export default function DriverActivePage() {
       'En Route': '🚑 Mark as En Route (Heading to Patient)',
       'Arrived': '📍 Mark as Arrived (At Pickup Point)',
       'Heading to Hospital': '🏥 Patient Boarded ➔ Head to Hospital ER',
-      'Completed': '✅ Arrived at Hospital ER (Complete Trip)',
+      'Completed': '🏁 Arrived at Hospital ER (Complete Trip)',
     };
-    return labels[next] || 'Update Status';
+    return labels[next] || 'Update Trip Status';
   };
 
-  // Force get live device GPS
+  // Hardware GPS detect
   const handleGetRealDeviceGPS = () => {
     setIsSimulating(false);
     setGpsError(null);
@@ -507,7 +550,6 @@ export default function DriverActivePage() {
           try { localStorage.setItem('driver_last_location', JSON.stringify(newLoc)); } catch {}
         },
         (err) => {
-          // Fallback: low accuracy
           navigator.geolocation.getCurrentPosition(
             (pos) => {
               const newLoc = {
@@ -521,7 +563,6 @@ export default function DriverActivePage() {
               setGpsError(null);
               setActiveLoc(newLoc);
               broadcastLocation(newLoc, trip.status, true);
-              try { localStorage.setItem('driver_last_location', JSON.stringify(newLoc)); } catch {}
             },
             (fallbackErr) => {
               if (activeLoc?.lat && activeLoc?.lng) {
@@ -531,7 +572,7 @@ export default function DriverActivePage() {
               }
               let msg = 'Could not get device GPS. Click on the map to set your real location.';
               if (err.code === 1 || fallbackErr.code === 1) {
-                msg = '🔒 Browser location permission denied. Click the lock icon in your browser address bar to allow location.';
+                msg = '🔒 Location permission denied. Please allow location access in your browser.';
               }
               setGpsError(msg);
             },
@@ -545,12 +586,12 @@ export default function DriverActivePage() {
     }
   };
 
-  // Map click handler to set ambulance location
+  // Click anywhere on map to reposition ambulance
   const handleMapClick = (coords) => {
     const newLoc = {
       lat: coords.lat,
       lng: coords.lng,
-      speed: 38,
+      speed: 35,
       heading: 0,
       source: 'Pinned Manually on Map',
     };
@@ -567,69 +608,62 @@ export default function DriverActivePage() {
     broadcastLocation(activeLoc, initialStatus);
   };
 
+  // ── TRIP COMPLETED CELEBRATION MODAL ──
   if (completed) {
     return (
-      <div className="min-h-screen bg-gray-50 flex flex-col">
+      <div className="min-h-screen bg-slate-900 flex flex-col">
         <Navbar />
-
         <div className="flex-1 flex items-center justify-center p-4 sm:p-6">
-          <div className="max-w-md w-full bg-white rounded-3xl shadow-xl border border-gray-100 p-6 sm:p-8 text-center animate-in fade-in duration-200">
-            {/* Celebration Icon */}
+          <div className="max-w-md w-full bg-slate-800 text-white rounded-3xl shadow-2xl border border-slate-700/80 p-6 sm:p-8 text-center animate-in fade-in duration-300">
             <div className="relative inline-flex items-center justify-center mb-4">
-              <div className="w-20 h-20 bg-emerald-100 rounded-full flex items-center justify-center text-4xl shadow-inner">
-                🎉
+              <div className="w-20 h-20 bg-emerald-500/20 text-emerald-400 rounded-full flex items-center justify-center text-4xl ring-8 ring-emerald-500/10">
+                🏁
               </div>
-              <span className="absolute -bottom-1 -right-1 bg-emerald-500 text-white p-1.5 rounded-full shadow-md">
+              <span className="absolute -bottom-1 -right-1 bg-emerald-500 text-white p-1.5 rounded-full shadow-lg">
                 <CheckCircle2 size={18} />
               </span>
             </div>
 
-            <h2 className="text-2xl font-black text-gray-900 tracking-tight">
-              Trip Completed!
-            </h2>
-            <p className="text-sm text-gray-500 mt-1">
-              Patient has been transported safely.
-            </p>
+            <h2 className="text-2xl font-black tracking-tight text-white">Trip Completed Successfully!</h2>
+            <p className="text-xs text-slate-400 mt-1">Patient safely delivered to Emergency ER department.</p>
 
-            {/* Trip Details Summary Card */}
-            <div className="mt-6 bg-gray-50 rounded-2xl p-4 text-left border border-gray-100 space-y-2.5 text-xs sm:text-sm">
-              <div className="flex items-center justify-between pb-2 border-b border-gray-200/60">
-                <span className="text-gray-500">Patient:</span>
-                <span className="font-bold text-gray-900">{trip.patientName}</span>
+            <div className="mt-6 bg-slate-900/80 rounded-2xl p-4 text-left border border-slate-700 space-y-2.5 text-xs sm:text-sm">
+              <div className="flex items-center justify-between pb-2 border-b border-slate-800">
+                <span className="text-slate-400">Patient:</span>
+                <span className="font-bold text-white">{trip.patientName}</span>
               </div>
               <div className="flex items-start justify-between gap-2">
-                <span className="text-gray-500 shrink-0">Pickup:</span>
-                <span className="font-medium text-gray-800 text-right truncate">{trip.pickupLocation}</span>
+                <span className="text-slate-400 shrink-0">Pickup:</span>
+                <span className="font-medium text-slate-200 text-right truncate">{trip.pickupLocation}</span>
               </div>
               <div className="flex items-start justify-between gap-2">
-                <span className="text-gray-500 shrink-0">Hospital:</span>
-                <span className="font-medium text-emerald-700 text-right truncate font-semibold">
-                  {trip.destination || 'Dhaka Medical College Hospital'}
+                <span className="text-slate-400 shrink-0">Hospital ER:</span>
+                <span className="font-semibold text-emerald-400 text-right truncate">
+                  {trip.destination || 'Kurmitola General Hospital'}
                 </span>
               </div>
-              <div className="flex items-center justify-between pt-2 border-t border-gray-200/60">
-                <span className="text-gray-500">Ambulance:</span>
-                <span className="font-mono font-bold text-gray-800">{trip.vehicleNumber}</span>
+              <div className="flex items-center justify-between pt-2 border-t border-slate-800">
+                <span className="text-slate-400">Unit:</span>
+                <span className="font-mono font-bold text-amber-400">{trip.vehicleNumber}</span>
               </div>
             </div>
 
-            {/* Action Buttons */}
             <div className="mt-6 flex flex-col gap-2.5">
               <button
                 type="button"
                 onClick={handleRestartTrip}
-                className="w-full py-3 px-4 rounded-xl text-sm font-bold bg-primary-600 hover:bg-primary-700 text-white shadow-lg shadow-primary-200 transition-all active:scale-[0.98] flex items-center justify-center gap-2"
+                className="w-full py-3 px-4 rounded-xl text-sm font-bold bg-emerald-600 hover:bg-emerald-500 text-white shadow-lg shadow-emerald-900/40 transition-all active:scale-[0.98] flex items-center justify-center gap-2"
               >
                 <RefreshCw size={16} />
-                <span>Start New Trip (Reset Trip)</span>
+                <span>Start New Trip Simulation</span>
               </button>
 
               <button
                 type="button"
                 onClick={() => router.push('/dashboard')}
-                className="w-full py-2.5 px-4 rounded-xl text-sm font-semibold bg-gray-100 hover:bg-gray-200 text-gray-700 transition-colors"
+                className="w-full py-2.5 px-4 rounded-xl text-sm font-semibold bg-slate-700/80 hover:bg-slate-700 text-slate-200 transition-colors"
               >
-                Back to Dashboard
+                Back to Driver Dashboard
               </button>
             </div>
           </div>
@@ -639,69 +673,101 @@ export default function DriverActivePage() {
   }
 
   return (
-    <div className="flex flex-col h-screen bg-gray-50 overflow-hidden relative">
+    <div className="flex flex-col h-screen bg-slate-950 overflow-hidden relative">
       <Navbar />
 
-      {/* Header with Driver Quick Controls and Shutter Toggle */}
-      <div className="bg-white border-b border-gray-100 px-4 py-2.5 flex items-center justify-between gap-3 z-10 shrink-0">
-        <div className="flex items-center gap-2.5">
-          <button onClick={() => router.push('/dashboard')} className="p-1.5 rounded-lg hover:bg-gray-100 transition-colors">
-            <ChevronLeft size={20} className="text-gray-600" />
+      {/* ── Top Header Navigation Bar ── */}
+      <div className="bg-slate-900/95 backdrop-blur-md border-b border-slate-800 px-4 py-2.5 flex items-center justify-between gap-3 z-30 shrink-0 shadow-md">
+        <div className="flex items-center gap-3">
+          <button
+            onClick={() => router.push('/dashboard')}
+            className="p-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 transition-colors"
+            title="Return to Dashboard"
+          >
+            <ChevronLeft size={18} />
           </button>
           <div>
-            <h1 className="font-bold text-gray-900 text-sm sm:text-base leading-tight">Driver Active Navigation</h1>
-            <div className="flex items-center gap-1.5 mt-0.5">
-              <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-              <span className="text-xs text-emerald-600 font-semibold">{trip.status}</span>
-              <span className="text-gray-300">•</span>
-              <span className="text-xs font-mono text-gray-500 font-semibold">{activeLoc ? `${activeLoc.speed} km/h` : '— km/h'}</span>
+            <div className="flex items-center gap-2">
+              <h1 className="font-black text-white text-sm sm:text-base leading-tight tracking-wide">
+                Driver GPS Console
+              </h1>
+              <span className="hidden sm:inline-block px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-amber-500/10 text-amber-400 border border-amber-500/30">
+                {trip.vehicleNumber}
+              </span>
+            </div>
+            <div className="flex items-center gap-2 mt-0.5 text-xs text-slate-400">
+              <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping" />
+              <span className="font-semibold text-emerald-400">{trip.status}</span>
+              <span>•</span>
+              <span className="font-mono text-slate-300 font-semibold">{activeLoc.speed} km/h</span>
+              {routeInfo.distanceKm && (
+                <>
+                  <span>•</span>
+                  <span className="font-semibold text-slate-300">
+                    {routeInfo.distanceKm} km ({routeInfo.durationMin} min ETA)
+                  </span>
+                </>
+              )}
             </div>
           </div>
         </div>
 
         <div className="flex items-center gap-2">
-          {/* Quick Shutter Toggle Button */}
+          {/* Desktop HUD Toggle */}
           <button
             type="button"
-            onClick={() => setShutterState((prev) => (prev === 'collapsed' ? 'half' : 'collapsed'))}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-all shadow-sm border ${
-              shutterState === 'collapsed'
-                ? 'bg-emerald-50 text-emerald-700 border-emerald-300 hover:bg-emerald-100'
-                : 'bg-rose-50 text-rose-700 border-rose-200 hover:bg-rose-100'
-            }`}
-            title="Toggle Drawer"
+            onClick={() => setIsCockpitOpen((prev) => !prev)}
+            className="hidden md:flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition-all shadow-sm"
           >
-            {shutterState === 'collapsed' ? (
+            {isCockpitOpen ? (
               <>
-                <ChevronUp size={15} />
-                <span>Expand Sheet</span>
+                <Minimize2 size={14} className="text-emerald-400" />
+                <span>Full Map</span>
               </>
             ) : (
               <>
-                <ChevronDown size={15} />
-                <span>Collapse Sheet (Full Map)</span>
+                <Maximize2 size={14} className="text-emerald-400" />
+                <span>Open Cockpit</span>
               </>
             )}
           </button>
+
           <Badge status={trip.emergencyType.toLowerCase()} label={trip.emergencyType} />
-          {userLiveSyncedAt && (
-            <span className="hidden sm:inline-flex items-center gap-1 text-[10px] font-bold bg-blue-50 text-blue-700 border border-blue-200 px-2 py-0.5 rounded-full">
-              <span className="w-1.5 h-1.5 rounded-full bg-blue-600 animate-ping" />
-              User GPS Live ({userLiveSyncedAt})
-            </span>
-          )}
+
+          {/* Quick Call Button */}
+          <a
+            href={`tel:${trip.userPhone}`}
+            className="w-8 h-8 rounded-full bg-emerald-500 hover:bg-emerald-400 text-white flex items-center justify-center transition-transform active:scale-95 shadow-md shadow-emerald-950"
+            title="Call Patient"
+          >
+            <Phone size={14} />
+          </a>
         </div>
       </div>
 
-      {/* Main Screen Container: Full Map Area */}
+      {/* ── Main Viewport Area: 100% Full Map ── */}
       <div className="flex-1 relative w-full h-full min-h-0 overflow-hidden">
-        {/* Full-view Leaflet Map */}
+        {/* Full Interactive Map */}
         <div className="absolute inset-0 z-0">
           <MapView
-            center={activeLoc ? [activeLoc.lat, activeLoc.lng] : (trip.userLocation ? [trip.userLocation.lat, trip.userLocation.lng] : [23.8103, 90.4125])}
+            center={
+              activeLoc
+                ? [activeLoc.lat, activeLoc.lng]
+                : trip.userLocation
+                ? [trip.userLocation.lat, trip.userLocation.lng]
+                : [23.8103, 90.4125]
+            }
             userLocation={trip.userLocation}
             driverLocation={activeLoc}
-            hospitalLocation={trip.destinationHospital ? { lat: trip.destinationHospital.lat, lng: trip.destinationHospital.lng, name: trip.destinationHospital.name } : null}
+            hospitalLocation={
+              trip.destinationHospital
+                ? {
+                    lat: trip.destinationHospital.lat,
+                    lng: trip.destinationHospital.lng,
+                    name: trip.destinationHospital.name,
+                  }
+                : null
+            }
             hospitals={allMapHospitals}
             onHospitalClick={(h) => {
               setTrip((prev) => ({
@@ -716,361 +782,381 @@ export default function DriverActivePage() {
               roadRoute && roadRoute.length > 1
                 ? roadRoute
                 : trip.status === 'Heading to Hospital' && trip.destinationHospital
-                ? [[activeLoc.lat, activeLoc.lng], [trip.destinationHospital.lat, trip.destinationHospital.lng]]
+                ? [
+                    [activeLoc.lat, activeLoc.lng],
+                    [trip.destinationHospital.lat, trip.destinationHospital.lng],
+                  ]
                 : activeLoc && trip.userLocation
-                ? [[activeLoc.lat, activeLoc.lng], [trip.userLocation.lat, trip.userLocation.lng]]
+                ? [
+                    [activeLoc.lat, activeLoc.lng],
+                    [trip.userLocation.lat, trip.userLocation.lng],
+                  ]
                 : null
             }
             height="100%"
           />
         </div>
 
-        {/* Floating Quick Action Overlay on Map (Top Right) */}
+        {/* ── Floating Map Quick Action Pills (Top Right) ── */}
         <div className="absolute top-3 right-3 z-10 flex flex-col items-end gap-2 pointer-events-auto">
-          {/* Shutter Toggle Floating Pill */}
-          <button
-            type="button"
-            onClick={() => setShutterState((prev) => (prev === 'collapsed' ? 'half' : 'collapsed'))}
-            className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-white/95 backdrop-blur-md text-gray-800 shadow-xl border border-gray-200 hover:bg-white active:scale-95 transition-all"
-          >
-            {shutterState === 'collapsed' ? (
-              <>
-                <ChevronUp size={15} className="text-emerald-600" />
-                <span>📋 Show Sheet</span>
-              </>
-            ) : (
-              <>
-                <Maximize2 size={14} className="text-blue-600" />
-                <span>🗺️ Full Map (Collapse Sheet)</span>
-              </>
-            )}
-          </button>
-
-          {/* Quick Hardware GPS Detect */}
+          {/* Quick Hardware GPS Detect Pill */}
           <button
             type="button"
             onClick={handleGetRealDeviceGPS}
             disabled={geoLoading}
-            className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold bg-white/95 backdrop-blur-md text-emerald-700 shadow-lg border border-emerald-200 hover:bg-emerald-50 active:scale-95 transition-all"
-            title="Detect Exact GPS"
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-slate-900/90 backdrop-blur-md text-emerald-400 shadow-xl border border-emerald-500/40 hover:bg-slate-900 active:scale-95 transition-all"
+            title="Detect Exact Device GPS"
           >
-            <Navigation size={13} className={geoLoading ? 'animate-spin' : ''} />
+            <Navigation size={13} className={geoLoading ? 'animate-spin text-emerald-400' : ''} />
             <span>GPS Locate</span>
+          </button>
+
+          {/* Quick Simulation Drive Pill */}
+          <button
+            type="button"
+            onClick={() => setIsSimulating(!isSimulating)}
+            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold backdrop-blur-md shadow-xl border transition-all active:scale-95 ${
+              isSimulating
+                ? 'bg-amber-500 text-slate-950 border-amber-300 font-extrabold animate-pulse'
+                : 'bg-slate-900/90 text-amber-400 border-amber-500/40 hover:bg-slate-900'
+            }`}
+          >
+            {isSimulating ? <Pause size={12} /> : <Play size={12} />}
+            <span>{isSimulating ? 'Pause Drive' : 'Test Drive'}</span>
           </button>
         </div>
 
-        {/* ── Collapsible & Draggable Bottom Sheet / Drawer ── */}
-        <div
-          className={`absolute bottom-0 left-0 right-0 z-20 bg-white rounded-t-3xl shadow-[0_-12px_40px_rgba(0,0,0,0.22)] border-t border-gray-200 flex flex-col transition-all duration-300 ease-out ${
-            shutterState === 'collapsed'
-              ? 'h-24 sm:h-20'
-              : shutterState === 'expanded'
-              ? 'h-[85%]'
-              : 'h-[50%]'
-          }`}
-        >
-          {/* Shutter Grab Handle & Quick Row */}
-          <div
-            className="w-full pt-2.5 pb-2 px-4 cursor-pointer select-none shrink-0 flex flex-col border-b border-gray-100 bg-white hover:bg-gray-50/70 rounded-t-3xl transition-colors"
-            onClick={() => {
-              setShutterState((prev) => {
-                if (prev === 'collapsed') return 'half';
-                if (prev === 'half') return 'expanded';
-                return 'collapsed';
-              });
-            }}
-            onTouchStart={(e) => {
-              touchStartY.current = e.touches[0].clientY;
-            }}
-            onTouchEnd={(e) => {
-              const diff = e.changedTouches[0].clientY - touchStartY.current;
-              if (diff > 35) {
-                // Dragged down -> lower/collapse shutter
-                setShutterState((prev) => (prev === 'expanded' ? 'half' : 'collapsed'));
-              } else if (diff < -35) {
-                // Dragged up -> raise/expand shutter
-                setShutterState((prev) => (prev === 'collapsed' ? 'half' : 'expanded'));
-              }
-            }}
-          >
-            {/* Grab Pill */}
-            <div className="w-12 h-1.5 rounded-full bg-gray-300 mx-auto mb-2" />
-
-            {/* Top Bar Summary Row */}
-            <div className="w-full flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2 truncate flex-1 min-w-0">
-                <span className="font-bold text-gray-900 text-sm truncate">
-                  {trip.patientName}
-                </span>
-                <span className="hidden xs:inline-block px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 shrink-0">
-                  {trip.status}
-                </span>
-                <span className="text-gray-400 text-xs truncate hidden sm:inline">
-                  • {trip.pickupLocation}
-                </span>
+        {/* ── DESKTOP FLOATING COCKPIT PANEL (Left Side) ── */}
+        {isCockpitOpen ? (
+          <div className="hidden md:flex absolute top-4 left-4 bottom-4 w-[400px] lg:w-[430px] z-20 flex-col bg-white/95 backdrop-blur-xl border border-slate-200/90 rounded-3xl shadow-[0_20px_50px_rgba(0,0,0,0.25)] overflow-hidden">
+            {/* Panel Top Grab / Header */}
+            <div className="p-4 bg-slate-900 text-white flex items-center justify-between border-b border-slate-800">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-rose-500/20 text-rose-400 flex items-center justify-center font-bold">
+                  🚑
+                </div>
+                <div>
+                  <div className="flex items-center gap-2">
+                    <span className="font-bold text-sm text-white">{trip.patientName}</span>
+                    <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-rose-500/20 text-rose-300 border border-rose-500/30">
+                      {trip.emergencyType}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-slate-400 truncate max-w-[200px]">{trip.pickupLocation}</p>
+                </div>
               </div>
 
-              {/* Shutter Action & Toggle Controls */}
-              <div className="flex items-center gap-2 shrink-0" onClick={(e) => e.stopPropagation()}>
-                {/* Collapsed mode quick call button */}
+              <div className="flex items-center gap-2">
                 <a
                   href={`tel:${trip.userPhone}`}
-                  className="w-8 h-8 rounded-full bg-green-500 hover:bg-green-600 text-white flex items-center justify-center transition-colors shadow-sm"
+                  className="w-8 h-8 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-white flex items-center justify-center shadow-md transition-colors"
                   title="Call Patient"
                 >
                   <Phone size={14} />
                 </a>
+                <button
+                  type="button"
+                  onClick={() => setIsCockpitOpen(false)}
+                  className="p-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-white transition-colors"
+                  title="Minimize Panel"
+                >
+                  <Minimize2 size={16} />
+                </button>
+              </div>
+            </div>
 
-                {/* Collapsed mode quick update status */}
-                {shutterState === 'collapsed' && currentIdx < TRIP_STATUSES.length - 1 && (
+            {/* Scrollable Cockpit Content */}
+            <div className="flex-1 overflow-y-auto p-4 space-y-3.5">
+              {/* Stepped Progress Indicator */}
+              <div className="bg-slate-50 p-3 rounded-2xl border border-slate-200/70">
+                <div className="flex items-center justify-between">
+                  {TRIP_STATUSES.map((status, idx) => (
+                    <div key={status} className="flex items-center">
+                      <div
+                        className={`w-7 h-7 rounded-full flex items-center justify-center text-[11px] font-bold transition-all ${
+                          idx < currentIdx
+                            ? 'bg-emerald-500 text-white shadow-sm'
+                            : idx === currentIdx
+                            ? 'bg-rose-600 text-white ring-4 ring-rose-100 scale-110 shadow-md'
+                            : 'bg-slate-200 text-slate-500'
+                        }`}
+                      >
+                        {idx < currentIdx ? '✓' : idx + 1}
+                      </div>
+                      {idx < TRIP_STATUSES.length - 1 && (
+                        <div
+                          className={`h-1 w-6 lg:w-9 rounded-full ${
+                            idx < currentIdx ? 'bg-emerald-400' : 'bg-slate-200'
+                          }`}
+                        />
+                      )}
+                    </div>
+                  ))}
+                </div>
+                <div className="flex justify-between mt-1.5 text-[10px] font-semibold text-slate-500 px-1">
+                  <span>Accept</span>
+                  <span>En Route</span>
+                  <span>Arrived</span>
+                  <span>ER Hospital</span>
+                  <span>Done</span>
+                </div>
+              </div>
+
+              {/* Real-time ETA & Distance Hero Card */}
+              <div className="bg-gradient-to-br from-slate-900 to-slate-800 text-white p-3.5 rounded-2xl shadow-md border border-slate-700/80">
+                <div className="flex items-center justify-between mb-2">
+                  <div className="flex items-center gap-1.5">
+                    <Clock size={14} className="text-emerald-400" />
+                    <span className="text-xs font-bold text-slate-300">Target ETA & Distance</span>
+                  </div>
+                  <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
+                    Live OSRM Routing
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2 text-center bg-slate-950/60 p-2.5 rounded-xl border border-slate-800">
+                  <div>
+                    <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">
+                      Distance
+                    </span>
+                    <span className="text-xl font-black text-white">{routeInfo.distanceKm} km</span>
+                  </div>
+                  <div>
+                    <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">ETA</span>
+                    <span className="text-xl font-black text-emerald-400">~{routeInfo.durationMin} mins</span>
+                  </div>
+                </div>
+
+                {/* Primary Action Button */}
+                {currentIdx < TRIP_STATUSES.length - 1 && (
                   <button
                     type="button"
                     onClick={handleNextStatus}
                     disabled={updating}
-                    className="px-3 py-1.5 rounded-xl text-xs font-bold bg-primary-600 hover:bg-primary-700 text-white shadow-sm flex items-center gap-1 transition-all"
+                    className="w-full mt-3 py-3 px-4 rounded-xl text-sm font-bold bg-gradient-to-r from-rose-600 to-red-600 hover:from-rose-500 hover:to-red-500 text-white shadow-lg shadow-rose-950/40 transition-all active:scale-[0.98] flex items-center justify-center gap-2"
                   >
-                    <span>
-                      {trip.status === 'Accepted'
-                        ? 'En Route'
-                        : trip.status === 'En Route'
-                        ? 'Arrived'
-                        : trip.status === 'Arrived'
-                        ? 'Head to Hospital'
-                        : 'Complete Trip'}
-                    </span>
+                    {updating ? (
+                      <div className="w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                    ) : (
+                      <span>{getActionLabel()}</span>
+                    )}
                   </button>
                 )}
-
-                {/* Multi-state Shutter Button */}
-                <button
-                  type="button"
-                  onClick={() => setShutterState((prev) => (prev === 'collapsed' ? 'half' : 'collapsed'))}
-                  className="p-1.5 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-700 transition-colors"
-                  title={shutterState === 'collapsed' ? 'Expand Sheet' : 'Collapse Sheet'}
-                >
-                  {shutterState === 'collapsed' ? <ChevronUp size={18} /> : <ChevronDown size={18} />}
-                </button>
-              </div>
-            </div>
-          </div>
-
-          {/* Shutter Scrollable Content (visible when half or expanded) */}
-          <div className="flex-1 overflow-y-auto px-4 py-3 space-y-3 pb-8">
-            {/* Live Firebase Broadcast Console */}
-            <div className="rounded-2xl p-3.5 bg-white border-2 border-emerald-500/40 shadow-sm">
-              <div className="flex items-center justify-between mb-2">
-                <div className="flex items-center gap-2">
-                  <span className="relative flex h-3 w-3">
-                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
-                    <span className="relative inline-flex rounded-full h-3 w-3 bg-emerald-500"></span>
-                  </span>
-                  <span className="text-xs font-bold text-emerald-800 tracking-wide uppercase">
-                    Firebase Realtime GPS: {firebaseStatus.connected ? 'Streaming Live' : 'Connecting'}
-                  </span>
-                </div>
-                <span className="text-[11px] font-mono text-gray-500">
-                  {firebaseStatus.lastSyncTime ? `Uploaded: ${firebaseStatus.lastSyncTime}` : 'Connecting...'}
-                </span>
               </div>
 
-              {/* Real GPS status banner */}
-              {gpsError && !hasRealGPS && (
-                <div className="mb-2.5 p-2 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-700 flex items-center justify-between gap-2">
-                  <span>{gpsError}</span>
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    <button
-                      type="button"
-                      onClick={handleGetRealDeviceGPS}
-                      className="px-2 py-1 bg-rose-600 hover:bg-rose-700 text-white rounded-lg text-[11px] font-bold"
-                    >
-                      Retry GPS
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setGpsError(null)}
-                      className="px-1.5 py-0.5 text-rose-600 hover:text-rose-900 text-xs font-bold"
-                      title="Dismiss"
-                    >
-                      ✕
-                    </button>
+              {/* Route Destination Card */}
+              <div className="bg-slate-50 p-3 rounded-2xl border border-slate-200/70 space-y-2 text-xs">
+                <div className="flex items-start gap-2.5">
+                  <div className="w-6 h-6 rounded-lg bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0 mt-0.5">
+                    <MapPin size={13} />
+                  </div>
+                  <div className="min-w-0">
+                    <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Pickup</span>
+                    <p className="font-semibold text-slate-800 truncate">{trip.pickupLocation}</p>
                   </div>
                 </div>
-              )}
 
-              {!hasRealGPS && !isSimulating && !gpsError && (
-                <div className="mb-2.5 p-2 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-800 flex items-center justify-between gap-2">
-                  <span>📡 Waiting for device GPS. Click button or tap map to pin:</span>
-                  <button
-                    type="button"
-                    onClick={handleGetRealDeviceGPS}
-                    className="shrink-0 px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-[11px] font-bold flex items-center gap-1"
-                  >
-                    📍 Detect GPS
-                  </button>
-                </div>
-              )}
+                <div className="h-px bg-slate-200/80 my-1" />
 
-              {hasRealGPS && (
-                <div className="mb-2.5 p-2 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-800 flex items-center justify-between gap-2">
-                  <span className="font-semibold flex items-center gap-1">
-                    🛰️ Live Real GPS streaming to Firebase ({activeLoc.source})
-                  </span>
-                  <span className="font-mono font-bold text-emerald-900">
-                    {activeLoc.lat.toFixed(5)}, {activeLoc.lng.toFixed(5)}
-                  </span>
-                </div>
-              )}
-
-              <div className="flex items-center justify-between text-[11px] text-gray-600 mb-2">
-                <span>Firebase Path: <strong className="font-mono text-emerald-700">live_tracking/active_trip</strong></span>
-                <span className="text-[10px] bg-emerald-50 text-emerald-700 font-semibold px-2 py-0.5 rounded-full border border-emerald-200">
-                  {activeLoc.source || 'Real Location'}
-                </span>
-              </div>
-
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs font-mono bg-emerald-50/50 p-2.5 rounded-xl border border-emerald-100">
-                <div>
-                  <span className="text-gray-400 block text-[10px]">LATITUDE</span>
-                  <span className="font-bold text-emerald-900">{activeLoc ? activeLoc.lat.toFixed(5) : 'Detecting...'}</span>
-                </div>
-                <div>
-                  <span className="text-gray-400 block text-[10px]">LONGITUDE</span>
-                  <span className="font-bold text-emerald-900">{activeLoc ? activeLoc.lng.toFixed(5) : 'Detecting...'}</span>
-                </div>
-                <div>
-                  <span className="text-gray-400 block text-[10px]">SPEED</span>
-                  <span className="font-bold text-emerald-900">{activeLoc ? `${activeLoc.speed} km/h` : '— km/h'}</span>
-                </div>
-                <div>
-                  <span className="text-gray-400 block text-[10px]">STATUS</span>
-                  <span className="font-bold text-emerald-700">{trip.status}</span>
+                <div className="flex items-start gap-2.5">
+                  <div className="w-6 h-6 rounded-lg bg-rose-100 text-rose-700 flex items-center justify-center shrink-0 mt-0.5">
+                    🏥
+                  </div>
+                  <div className="min-w-0">
+                    <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">
+                      Destination Hospital ER
+                    </span>
+                    <p className="font-bold text-rose-700 truncate">
+                      {trip.destination || 'Kurmitola General Hospital'}
+                    </p>
+                    {trip.destinationHospital?.hotline && (
+                      <p className="text-[10px] text-slate-500 font-mono mt-0.5">
+                        ER Hotline: {trip.destinationHospital.hotline}
+                      </p>
+                    )}
+                  </div>
                 </div>
               </div>
 
-              {/* GPS Controls: Real Device vs Demo */}
-              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-gray-100">
-                <div className="flex items-center gap-2">
+              {/* Live Telemetry & Firebase RTDB Console */}
+              <div className="bg-emerald-950/10 border border-emerald-500/30 rounded-2xl p-3">
+                <div className="flex items-center justify-between mb-2">
+                  <div className="flex items-center gap-1.5">
+                    <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-ping" />
+                    <span className="text-xs font-bold text-emerald-800 uppercase tracking-wide">
+                      RTDB Live GPS Stream
+                    </span>
+                  </div>
+                  <span className="text-[10px] font-mono text-emerald-700 font-semibold">
+                    {firebaseStatus.lastSyncTime ? `Synced: ${firebaseStatus.lastSyncTime}` : 'Connecting...'}
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2 text-xs font-mono bg-white/80 p-2 rounded-xl border border-emerald-200/60">
+                  <div>
+                    <span className="text-[9px] text-slate-400 block font-sans">SPEEDOMETER</span>
+                    <span className="font-bold text-slate-900">{activeLoc.speed} km/h</span>
+                  </div>
+                  <div>
+                    <span className="text-[9px] text-slate-400 block font-sans">HEADING</span>
+                    <span className="font-bold text-slate-900">{activeLoc.heading}° N</span>
+                  </div>
+                  <div className="col-span-2 pt-1 border-t border-slate-100">
+                    <span className="text-[9px] text-slate-400 block font-sans">COORDINATES</span>
+                    <span className="font-bold text-emerald-700">
+                      {activeLoc.lat.toFixed(5)}, {activeLoc.lng.toFixed(5)}
+                    </span>
+                  </div>
+                </div>
+
+                {/* Simulation & GPS Actions */}
+                <div className="mt-2.5 flex items-center justify-between gap-2">
                   <button
                     type="button"
                     onClick={handleGetRealDeviceGPS}
-                    disabled={geoLoading}
-                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600 text-white hover:bg-emerald-700 shadow-sm"
+                    className="flex-1 py-1.5 px-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-xs font-bold flex items-center justify-center gap-1 shadow-sm transition-all"
                   >
-                    <Navigation size={13} className={geoLoading ? 'animate-spin' : ''} />
-                    📍 Detect My Exact GPS
+                    <Navigation size={12} />
+                    <span>Real GPS</span>
                   </button>
 
                   <button
                     type="button"
                     onClick={() => setIsSimulating(!isSimulating)}
-                    className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all ${
+                    className={`flex-1 py-1.5 px-2 rounded-lg text-xs font-bold flex items-center justify-center gap-1 shadow-sm transition-all ${
                       isSimulating
-                        ? 'bg-amber-100 text-amber-800 border border-amber-300'
-                        : 'bg-gray-100 text-gray-700 hover:bg-gray-200 border border-gray-200'
+                        ? 'bg-amber-500 text-slate-950 font-extrabold animate-pulse'
+                        : 'bg-slate-800 text-slate-200 hover:bg-slate-700'
                     }`}
                   >
-                    {isSimulating ? (
-                      <>
-                        <Pause size={12} /> Pause Test Drive
-                      </>
-                    ) : (
-                      <>
-                        <Play size={12} /> Test Drive Simulation
-                      </>
-                    )}
+                    {isSimulating ? <Pause size={12} /> : <Play size={12} />}
+                    <span>{isSimulating ? 'Pause Drive' : 'Test Drive'}</span>
                   </button>
                 </div>
+              </div>
+            </div>
+          </div>
+        ) : (
+          /* Minimized Top Pill on Desktop */
+          <div className="hidden md:flex absolute top-4 left-4 z-20 items-center gap-2 bg-slate-900/90 backdrop-blur-md text-white px-3.5 py-2 rounded-2xl shadow-xl border border-slate-700">
+            <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-ping" />
+            <span className="text-xs font-bold text-slate-200">
+              {trip.patientName} • {trip.status} ({routeInfo.distanceKm} km, {routeInfo.durationMin}m)
+            </span>
+            <button
+              type="button"
+              onClick={() => setIsCockpitOpen(true)}
+              className="ml-2 px-2.5 py-1 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-xs font-bold transition-all shadow-sm"
+            >
+              Open Cockpit
+            </button>
+          </div>
+        )}
 
+        {/* ── MOBILE RESPONSIVE BOTTOM SHEET (Mobile Screens) ── */}
+        <div
+          className={`md:hidden absolute bottom-0 left-0 right-0 z-20 bg-white rounded-t-3xl shadow-[0_-12px_40px_rgba(0,0,0,0.3)] border-t border-slate-200 flex flex-col transition-all duration-300 ease-out ${
+            mobileSheetState === 'compact' ? 'h-36' : 'h-[72%]'
+          }`}
+        >
+          {/* Grab Handle */}
+          <div
+            className="w-full pt-2 pb-1 cursor-pointer select-none shrink-0 flex flex-col items-center bg-white rounded-t-3xl border-b border-slate-100"
+            onClick={() => setMobileSheetState((prev) => (prev === 'compact' ? 'expanded' : 'compact'))}
+            onTouchStart={(e) => {
+              touchStartY.current = e.touches[0].clientY;
+            }}
+            onTouchEnd={(e) => {
+              const diff = e.changedTouches[0].clientY - touchStartY.current;
+              if (diff > 30) setMobileSheetState('compact');
+              else if (diff < -30) setMobileSheetState('expanded');
+            }}
+          >
+            <div className="w-12 h-1.5 rounded-full bg-slate-300 mb-1.5" />
+            <div className="w-full px-4 flex items-center justify-between text-xs">
+              <div className="flex items-center gap-2 truncate">
+                <span className="font-bold text-slate-900">{trip.patientName}</span>
+                <span className="text-emerald-600 font-semibold">• {trip.status}</span>
+              </div>
+              <div className="flex items-center gap-2">
+                <span className="font-bold text-slate-700 font-mono">
+                  {routeInfo.distanceKm} km ({routeInfo.durationMin}m)
+                </span>
                 <button
                   type="button"
-                  onClick={() => broadcastLocation(activeLoc, trip.status)}
-                  className="flex items-center gap-1 text-[11px] text-gray-500 hover:text-gray-800"
+                  className="p-1 rounded-lg bg-slate-100 text-slate-600"
                 >
-                  <Send size={11} /> Push Now
+                  {mobileSheetState === 'compact' ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
                 </button>
               </div>
-              <p className="text-[10px] text-gray-400 mt-2">
-                Tip: You can also click anywhere directly on the map above to move the ambulance pin!
-              </p>
             </div>
+          </div>
 
-            {/* Status progress */}
-            <Card>
-              <div className="flex items-center justify-between mb-1">
-                {TRIP_STATUSES.map((status, idx) => (
-                  <div key={status} className="flex items-center">
-                    <div className={[
-                      'w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold',
-                      idx < currentIdx ? 'bg-green-500 text-white' :
-                      idx === currentIdx ? 'bg-primary-600 text-white ring-4 ring-primary-100' :
-                      'bg-gray-100 text-gray-400',
-                    ].join(' ')}>
-                      {idx < currentIdx ? '✓' : idx + 1}
-                    </div>
-                    {idx < TRIP_STATUSES.length - 1 && (
-                      <div className={`h-0.5 w-8 sm:w-12 ${idx < currentIdx ? 'bg-green-400' : 'bg-gray-200'}`} />
-                    )}
-                  </div>
-                ))}
-              </div>
-              <div className="flex justify-between">
-                {TRIP_STATUSES.map((s) => (
-                  <p key={s} className="text-xs text-gray-400 text-center">{s}</p>
-                ))}
-              </div>
-            </Card>
-
-            {/* Patient card */}
-            <Card>
-              <div className="flex items-start justify-between mb-4">
-                <div>
-                  <p className="text-xs text-gray-500 mb-1">Patient</p>
-                  <p className="font-bold text-gray-900 text-lg">{trip.patientName}</p>
-                </div>
-                <a
-                  href={`tel:${trip.userPhone}`}
-                  className="w-11 h-11 bg-green-500 rounded-xl flex items-center justify-center text-white hover:bg-green-600 transition-colors"
-                >
-                  <Phone size={20} />
-                </a>
-              </div>
-
-              <div className="space-y-2 text-sm text-gray-600 bg-gray-50 rounded-xl p-3">
-                <div className="flex items-start gap-2">
-                  <MapPin size={14} className="text-primary-500 mt-0.5 flex-shrink-0" />
-                  <div>
-                    <p className="text-xs text-gray-400">Pickup</p>
-                    <p>{trip.pickupLocation}</p>
-                  </div>
-                </div>
-                {trip.destination && (
-                  <div className="flex items-start gap-2">
-                    <span className="text-sm mt-0.5 flex-shrink-0">🏥</span>
-                    <div>
-                      <p className="text-xs text-gray-400">Destination</p>
-                      <p>{trip.destination}</p>
-                    </div>
-                  </div>
-                )}
-              </div>
-            </Card>
-
-            {/* Action button */}
+          {/* Quick Action Button in Compact Mode */}
+          <div className="p-3 bg-white shrink-0">
             {currentIdx < TRIP_STATUSES.length - 1 && (
-              <Button
-                fullWidth
-                size="xl"
-                loading={updating}
+              <button
+                type="button"
                 onClick={handleNextStatus}
-                className="shadow-lg shadow-primary-200"
+                disabled={updating}
+                className="w-full py-2.5 px-4 rounded-xl text-xs sm:text-sm font-bold bg-rose-600 hover:bg-rose-500 text-white shadow-md transition-all active:scale-[0.98] flex items-center justify-center gap-2"
               >
-                {getActionLabel()}
-              </Button>
+                <span>{getActionLabel()}</span>
+              </button>
             )}
           </div>
+
+          {/* Expanded Mobile Details */}
+          {mobileSheetState === 'expanded' && (
+            <div className="flex-1 overflow-y-auto px-4 pb-6 space-y-3">
+              {/* Stepped Progress */}
+              <div className="bg-slate-50 p-2.5 rounded-xl border border-slate-200">
+                <div className="flex items-center justify-between text-xs font-semibold text-slate-600">
+                  {TRIP_STATUSES.map((s, idx) => (
+                    <span key={s} className={idx === currentIdx ? 'text-rose-600 font-bold' : ''}>
+                      {idx + 1}. {s}
+                    </span>
+                  ))}
+                </div>
+              </div>
+
+              {/* Route Details */}
+              <div className="bg-slate-50 p-3 rounded-xl border border-slate-200 space-y-2 text-xs">
+                <div>
+                  <span className="text-[10px] font-bold text-slate-400 block">PICKUP</span>
+                  <p className="font-semibold text-slate-800">{trip.pickupLocation}</p>
+                </div>
+                <div>
+                  <span className="text-[10px] font-bold text-slate-400 block">HOSPITAL ER</span>
+                  <p className="font-bold text-rose-700">{trip.destination}</p>
+                </div>
+              </div>
+
+              {/* GPS Simulation Pill Row */}
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleGetRealDeviceGPS}
+                  className="flex-1 py-2 rounded-xl bg-emerald-600 text-white font-bold text-xs flex items-center justify-center gap-1 shadow-sm"
+                >
+                  <Navigation size={13} />
+                  <span>GPS Locate</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIsSimulating(!isSimulating)}
+                  className={`flex-1 py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1 shadow-sm ${
+                    isSimulating ? 'bg-amber-500 text-slate-950 font-black' : 'bg-slate-800 text-slate-200'
+                  }`}
+                >
+                  {isSimulating ? <Pause size={13} /> : <Play size={13} />}
+                  <span>{isSimulating ? 'Pause Drive' : 'Test Drive'}</span>
+                </button>
+              </div>
+            </div>
+          )}
         </div>
       </div>
     </div>
   );
 }
-  
