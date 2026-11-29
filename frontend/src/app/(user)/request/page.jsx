@@ -580,694 +580,641 @@ export default function RequestPage() {
   }
 
   return (
-    <div className="min-h-screen bg-gray-50 flex flex-col">
+    <div className="min-h-screen bg-slate-50/70 text-gray-900 flex flex-col">
       <Navbar />
 
-      {/* Header */}
-      <div className="bg-white border-b border-gray-100 px-4 py-4">
-        <div className="max-w-xl mx-auto flex items-center gap-3">
-          <button
-            onClick={() => router.back()}
-            className="p-2 rounded-xl hover:bg-gray-100 transition-colors"
-          >
-            <ArrowLeft size={20} className="text-gray-600" />
-          </button>
-          <div>
-            <h1 className="text-xl font-bold text-gray-900">Request Ambulance</h1>
-            <p className="text-xs text-gray-500">Provide details for instant dispatch</p>
+      {/* Modern Header */}
+      <div className="bg-white/95 backdrop-blur-md border-b border-gray-200/80 px-4 py-3.5 sticky top-0 z-30 shadow-2xs">
+        <div className="max-w-5xl mx-auto flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={() => router.back()}
+              className="p-2 rounded-xl text-gray-600 hover:text-gray-900 hover:bg-gray-100 transition-colors"
+              title="Go Back"
+            >
+              <ArrowLeft size={19} />
+            </button>
+            <div>
+              <div className="flex items-center gap-2">
+                <h1 className="text-lg font-bold text-gray-900">Request Ambulance</h1>
+                <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                  requestMode === 'emergency'
+                    ? 'bg-rose-100 text-rose-700 border border-rose-200'
+                    : 'bg-blue-100 text-blue-700 border border-blue-200'
+                }`}>
+                  {requestMode === 'emergency' ? '🚨 SOS Urgent' : '🏥 Standard'}
+                </span>
+              </div>
+              <p className="text-xs text-gray-500">Fastest response emergency dispatch & medical transport</p>
+            </div>
+          </div>
+
+          <div className="hidden sm:flex items-center gap-2">
+            <span className="flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200">
+              <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+              <span>{nearbyCounts.totalAvailable} Ambulances Ready</span>
+            </span>
           </div>
         </div>
       </div>
 
-      {/* Form */}
-      <div className="flex-1 max-w-xl mx-auto w-full px-4 py-6">
-        <form onSubmit={handleSubmit} className="space-y-5">
-          {/* ── Request Mode Switcher: Emergency SOS vs General Transfer ── */}
-          <div className="bg-white rounded-2xl border border-gray-100 p-4 space-y-3 shadow-2xs">
-            <div className="flex items-center justify-between">
-              <h2 className="font-bold text-gray-900 text-sm">Select Request Type</h2>
-              <span className={`text-[10.5px] font-bold px-2.5 py-0.5 rounded-full ${
-                requestMode === 'emergency'
-                  ? 'bg-red-100 text-red-700'
-                  : 'bg-blue-100 text-blue-700'
-              }`}>
-                {requestMode === 'emergency' ? '🚨 SOS Priority Mode' : '🏥 Standard Transfer Mode'}
-              </span>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              {/* Emergency Request Card */}
-              <button
-                type="button"
-                onClick={() => handleModeSwitch('emergency')}
-                className={`p-3.5 rounded-2xl border-2 text-left transition-all cursor-pointer ${
-                  requestMode === 'emergency'
-                    ? 'border-red-500 bg-red-50/70 shadow-sm ring-2 ring-red-500/15'
-                    : 'border-gray-200 bg-gray-50/50 hover:border-red-200'
-                }`}
-              >
-                <div className="flex items-center justify-between mb-1">
-                  <span className="font-bold text-sm text-red-700 flex items-center gap-1.5">
-                    <span>🚨</span>
-                    <span>Emergency Request</span>
-                  </span>
-                  <span className="text-[10px] font-bold bg-red-600 text-white px-2 py-0.5 rounded-full">
-                    URGENT
-                  </span>
-                </div>
-                <p className="text-[11px] text-gray-600 leading-relaxed">
-                  Critical / life-threatening cases. Priority siren dispatch, ICU/Advanced unit & instant nearest ER routing.
-                </p>
-              </button>
-
-              {/* General Request Card */}
-              <button
-                type="button"
-                onClick={() => handleModeSwitch('general')}
-                className={`p-3.5 rounded-2xl border-2 text-left transition-all cursor-pointer ${
-                  requestMode === 'general'
-                    ? 'border-blue-500 bg-blue-50/70 shadow-sm ring-2 ring-blue-500/15'
-                    : 'border-gray-200 bg-gray-50/50 hover:border-blue-200'
-                }`}
-              >
-                <div className="flex items-center justify-between mb-1">
-                  <span className="font-bold text-sm text-blue-700 flex items-center gap-1.5">
-                    <span>🏥</span>
-                    <span>General Request</span>
-                  </span>
-                  <span className="text-[10px] font-bold bg-blue-600 text-white px-2 py-0.5 rounded-full">
-                    STANDARD
-                  </span>
-                </div>
-                <p className="text-[11px] text-gray-600 leading-relaxed">
-                  Routine checkup, hospital discharge, or non-critical patient transfer. Basic ambulance & optional scheduling.
-                </p>
-              </button>
-            </div>
-
-            {/* Mode Difference Summary Bar */}
-            <div className={`px-3 py-2 rounded-xl text-[11px] font-medium flex items-start gap-2 border ${
-              requestMode === 'emergency'
-                ? 'bg-red-50/60 border-red-200 text-red-800'
-                : 'bg-blue-50/60 border-blue-200 text-blue-800'
-            }`}>
-              <Info size={14} className="shrink-0 mt-0.5" />
-              <span>
-                {requestMode === 'emergency'
-                  ? 'Emergency Mode: Highest driver alert priority, siren-enabled dispatch, and automatic routing to the closest trauma/ER hospital.'
-                  : 'General Mode: Standard queue dispatch for planned/non-critical transport. You can request now or schedule a pickup time below.'}
-              </span>
-            </div>
-
-            {/* Optional Scheduling for General Request */}
-            {requestMode === 'general' && (
-              <div className="pt-1 border-t border-gray-100 space-y-2">
-                <label className="block text-xs font-semibold text-gray-700">Pickup Timing</label>
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setScheduleOption('now')}
-                    className={`py-2 px-3 rounded-xl text-xs font-semibold border transition ${
-                      scheduleOption === 'now'
-                        ? 'bg-blue-600 text-white border-blue-600'
-                        : 'bg-white text-gray-700 border-gray-200 hover:bg-gray-50'
-                    }`}
-                  >
-                    ⚡ Standard Now
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setScheduleOption('scheduled')}
-                    className={`py-2 px-3 rounded-xl text-xs font-semibold border transition ${
-                      scheduleOption === 'scheduled'
-                        ? 'bg-blue-600 text-white border-blue-600'
-                        : 'bg-white text-gray-700 border-gray-200 hover:bg-gray-50'
-                    }`}
-                  >
-                    📅 Schedule Time
-                  </button>
-                </div>
-                {scheduleOption === 'scheduled' && (
-                  <input
-                    type="datetime-local"
-                    value={scheduledTime}
-                    onChange={(e) => setScheduledTime(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl border border-gray-200 text-xs text-gray-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
-                  />
-                )}
+      {/* Main 2-Column Responsive Layout */}
+      <div className="flex-1 max-w-5xl mx-auto w-full px-4 py-6">
+        <form onSubmit={handleSubmit} className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+          {/* Left Column: Form Details & Route */}
+          <div className="lg:col-span-7 space-y-4">
+            
+            {/* 1. Request Mode Switcher */}
+            <div className="bg-white rounded-2xl border border-gray-200/90 p-4 shadow-xs space-y-3">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold text-gray-500 uppercase tracking-wider">Service Tier</span>
+                <span className="text-[11px] font-semibold text-gray-500">Choose urgency level</span>
               </div>
-            )}
-          </div>
 
-          {/* Patient info */}
-          <div className="bg-white rounded-2xl border border-gray-100 p-4 space-y-4">
-            <h2 className="font-bold text-gray-800 text-sm">Patient Details</h2>
-            <Input
-              label="Patient Name"
-              name="patientName"
-              placeholder="Full name of patient"
-              value={form.patientName}
-              onChange={handleChange}
-              error={errors.patientName}
-              required
-            />
-            <Select
-              label={requestMode === 'emergency' ? 'Emergency Nature' : 'Transfer / Visit Reason'}
-              name="emergencyType"
-              placeholder={requestMode === 'emergency' ? 'Select emergency nature' : 'Select reason for transfer'}
-              value={form.emergencyType}
-              onChange={handleChange}
-              options={EMERGENCY_TYPES}
-              error={errors.emergencyType}
-              required
-            />
-          </div>
-
-          {/* Locations */}
-          <div className="bg-white rounded-2xl border border-gray-100 p-4 space-y-4">
-            <div className="flex items-center justify-between pb-1 border-b border-gray-100">
-              <div className="flex items-center gap-2">
-                <span className="w-7 h-7 rounded-lg bg-red-50 text-red-600 flex items-center justify-center text-sm font-bold">📍</span>
-                <div>
-                  <h2 className="font-bold text-gray-900 text-sm">Pickup Location & Dispatch Point</h2>
-                  <p className="text-[11px] text-gray-500">Select pickup using GPS, Map, Area, or Search</p>
-                </div>
-              </div>
-              <span className="text-[11px] font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-100 flex items-center gap-1">
-                <Sparkles size={11} /> Auto-GPS Ready
-              </span>
-            </div>
-
-            {/* ── 3 MAIN LOCATION SELECTION BUTTONS: Locate Me | Select on Map | Choose Area ── */}
-            <div className="grid grid-cols-3 gap-2">
-              {/* 1. Locate Me */}
-              <button
-                type="button"
-                onClick={handleDetectLiveGPS}
-                disabled={geocodingLoading || geoLoading}
-                className="flex flex-col items-center justify-center p-2.5 rounded-xl border border-emerald-200 bg-emerald-50/70 hover:bg-emerald-100 text-emerald-800 transition-all active:scale-95 shadow-2xs group"
-                title="Detect live GPS from your device"
-              >
-                <div className="flex items-center gap-1.5 mb-1">
-                  <Navigation size={14} className={`text-emerald-600 ${geocodingLoading || geoLoading ? 'animate-spin' : 'group-hover:rotate-12 transition-transform'}`} />
-                  <span className="font-bold text-xs">Locate Me</span>
-                </div>
-                <span className="text-[10px] text-emerald-600 font-medium leading-tight">Live Device GPS</span>
-              </button>
-
-              {/* 2. Select on Map */}
-              <button
-                type="button"
-                onClick={() => {
-                  setShowMapPicker((v) => !v);
-                  if (showAreaDropdown) setShowAreaDropdown(false);
-                }}
-                className={`flex flex-col items-center justify-center p-2.5 rounded-xl border transition-all active:scale-95 shadow-2xs ${
-                  showMapPicker
-                    ? 'bg-blue-600 border-blue-600 text-white'
-                    : 'bg-blue-50/70 border-blue-200 hover:bg-blue-100 text-blue-800'
-                }`}
-                title="Pick exact location by clicking on map"
-              >
-                <div className="flex items-center gap-1.5 mb-1">
-                  <Map size={14} className={showMapPicker ? 'text-white' : 'text-blue-600'} />
-                  <span className="font-bold text-xs">{showMapPicker ? 'Hide Map' : 'Select on Map'}</span>
-                </div>
-                <span className={`text-[10px] font-medium leading-tight ${showMapPicker ? 'text-blue-100' : 'text-blue-600'}`}>
-                  Interactive Pin
-                </span>
-              </button>
-
-              {/* 3. Choose Area / Near Location */}
-              <button
-                type="button"
-                onClick={() => {
-                  setShowAreaDropdown((v) => !v);
-                  if (showMapPicker) setShowMapPicker(false);
-                }}
-                className={`flex flex-col items-center justify-center p-2.5 rounded-xl border transition-all active:scale-95 shadow-2xs ${
-                  showAreaDropdown
-                    ? 'bg-indigo-600 border-indigo-600 text-white'
-                    : 'bg-indigo-50/70 border-indigo-200 hover:bg-indigo-100 text-indigo-800'
-                }`}
-                title="Choose from popular areas and landmarks"
-              >
-                <div className="flex items-center gap-1.5 mb-1">
-                  <Building2 size={14} className={showAreaDropdown ? 'text-white' : 'text-indigo-600'} />
-                  <span className="font-bold text-xs">Choose Area</span>
-                </div>
-                <span className={`text-[10px] font-medium leading-tight ${showAreaDropdown ? 'text-indigo-100' : 'text-indigo-600'}`}>
-                  Landmarks ▾
-                </span>
-              </button>
-            </div>
-
-            {/* Active Location Coordinates & Live Proximity Status Bar */}
-            <div className="flex items-center justify-between px-3 py-1.5 rounded-xl bg-slate-50 border border-slate-200/80 text-[11px]">
-              <div className="flex items-center gap-1.5 text-slate-700 truncate">
-                <span className="relative flex h-2 w-2 shrink-0">
-                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
-                  <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-600"></span>
-                </span>
-                <span className="font-semibold text-emerald-800 shrink-0">Active Pickup:</span>
-                <span className="font-mono text-slate-500 text-[10.5px] truncate">
-                  {pickupCoords.lat.toFixed(4)}, {pickupCoords.lng.toFixed(4)}
-                </span>
-              </div>
-              <span className="text-emerald-700 font-bold shrink-0 bg-emerald-100/60 px-2 py-0.5 rounded-md text-[10px]">
-                ⚡ {nearbyAmbulances.length} Ambulances • {nearbyHospitals.length} Hospitals Nearby
-              </span>
-            </div>
-
-            {/* Expandable Choose Area / Landmarks Grid */}
-            {showAreaDropdown && (
-              <div className="p-3 bg-indigo-50/60 border border-indigo-100 rounded-xl space-y-2 animate-fade-in">
-                <div className="flex items-center justify-between pb-1 border-b border-indigo-100/80">
-                  <span className="text-xs font-bold text-indigo-950 flex items-center gap-1">
-                    <span>🏢</span> Select Popular Area / Campus:
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setShowAreaDropdown(false)}
-                    className="text-[11px] text-indigo-600 font-semibold hover:underline"
-                  >
-                    Close ✕
-                  </button>
-                </div>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
-                  {PRESET_LOCATIONS.map((preset, idx) => (
-                    <button
-                      key={idx}
-                      type="button"
-                      onClick={() => {
-                        selectPreset(preset);
-                        setShowAreaDropdown(false);
-                      }}
-                      className="flex items-center gap-1.5 p-2 rounded-lg text-left text-[11px] font-medium bg-white hover:bg-indigo-100/80 text-gray-800 border border-indigo-100 transition-all active:scale-95 shadow-2xs"
-                    >
-                      <span className="shrink-0">{preset.icon}</span>
-                      <span className="truncate">{preset.label}</span>
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {/* Interactive Map Picker (Map Select) */}
-            {showMapPicker && (
-              <div className="rounded-2xl overflow-hidden border border-blue-200 shadow-md animate-fade-in">
-                <div className="bg-gradient-to-r from-blue-600 to-indigo-600 text-white px-3.5 py-2 text-xs font-semibold flex items-center justify-between shadow-xs">
-                  <span className="flex items-center gap-1.5">
-                    <span>📍</span> Click anywhere on the map to pin your exact pickup spot
-                  </span>
-                  <span className="font-mono text-[10.5px] bg-white/20 px-2 py-0.5 rounded-full">
-                    {pickupCoords.lat.toFixed(4)}, {pickupCoords.lng.toFixed(4)}
-                  </span>
-                </div>
-                <div className="h-64 w-full">
-                  <MapView
-                    center={[pickupCoords.lat, pickupCoords.lng]}
-                    userLocation={pickupCoords}
-                    ambulances={nearbyAmbulances}
-                    hospitals={nearbyHospitals}
-                    onLocationSelect={handleMapPin}
-                    onHospitalClick={(h) => {
-                      selectHospital(h);
-                    }}
-                    zoom={15}
-                    height="100%"
-                  />
-                </div>
-                <div className="bg-blue-50 px-3 py-1.5 text-[11px] text-blue-700 flex items-center justify-between border-t border-blue-100">
-                  <span className="truncate">✅ Pinned at: {form.pickupLocation || 'Selected coordinates'}</span>
-                  <button
-                    type="button"
-                    onClick={() => setShowMapPicker(false)}
-                    className="font-bold text-blue-800 hover:underline shrink-0 ml-2"
-                  >
-                    Confirm Spot
-                  </button>
-                </div>
-              </div>
-            )}
-
-            {/* Address Search Bar */}
-            <div>
-              <div className="relative">
-                <input
-                  type="text"
-                  name="pickupLocation"
-                  placeholder="Enter house, road, area, or select above..."
-                  value={form.pickupLocation}
-                  onChange={handleAddressInputChange}
-                  className={`w-full pl-10 pr-10 py-2.5 rounded-xl border text-sm transition-all focus:outline-none focus:ring-2 focus:ring-primary-500/20 ${
-                    errors.pickupLocation ? 'border-red-500' : 'border-gray-200'
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                {/* Emergency Request Card */}
+                <button
+                  type="button"
+                  onClick={() => handleModeSwitch('emergency')}
+                  className={`p-3.5 rounded-2xl border-2 text-left transition-all cursor-pointer relative ${
+                    requestMode === 'emergency'
+                      ? 'border-rose-500 bg-rose-50/70 shadow-sm ring-2 ring-rose-500/15'
+                      : 'border-gray-200 bg-gray-50/50 hover:border-rose-200'
                   }`}
-                />
-                <MapPin size={17} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-primary-500 pointer-events-none" />
-                
-                {form.pickupLocation && (
-                  <button
-                    type="button"
-                    onClick={() => setForm((p) => ({ ...p, pickupLocation: '' }))}
-                    className="absolute right-3.5 top-1/2 -translate-y-1/2 p-1 text-gray-400 hover:text-gray-600 rounded-full"
-                  >
-                    <X size={14} />
-                  </button>
-                )}
-
-                {/* Suggestions Dropdown */}
-                {searchSuggestions.length > 0 && (
-                  <div className="absolute left-0 right-0 top-full mt-1.5 bg-white rounded-xl shadow-xl border border-gray-100 z-50 overflow-hidden divide-y divide-gray-50">
-                    {searchSuggestions.map((item, idx) => (
-                      <div
-                        key={idx}
-                        onClick={() => selectSuggestion(item)}
-                        className="p-3 hover:bg-gray-50 cursor-pointer flex items-start gap-2.5 text-xs text-gray-700 transition-colors"
-                      >
-                        <MapPin size={14} className="text-primary-500 mt-0.5 shrink-0" />
-                        <span className="line-clamp-2">{item.display_name}</span>
-                      </div>
-                    ))}
+                >
+                  <div className="flex items-center justify-between mb-1">
+                    <span className="font-bold text-sm text-rose-700 flex items-center gap-1.5">
+                      <span>🚨</span>
+                      <span>Emergency Request</span>
+                    </span>
+                    <span className="text-[9.5px] font-black bg-rose-600 text-white px-2 py-0.5 rounded-full tracking-wide">
+                      URGENT
+                    </span>
                   </div>
-                )}
-              </div>
-
-              {errors.pickupLocation && (
-                <p className="text-xs text-red-500 mt-1">{errors.pickupLocation}</p>
-              )}
-
-              {/* Quick Area Presets Horizontal Scroll Pills */}
-              <div className="mt-2 flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-hide">
-                <span className="text-[11px] text-gray-400 font-medium shrink-0">Near:</span>
-                {PRESET_LOCATIONS.map((preset, idx) => (
-                  <button
-                    key={idx}
-                    type="button"
-                    onClick={() => selectPreset(preset)}
-                    className="shrink-0 text-[11px] font-medium bg-gray-50 hover:bg-gray-100 text-gray-700 px-2.5 py-1 rounded-lg border border-gray-200/80 transition-all active:scale-95"
-                  >
-                    {preset.icon} {preset.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {/* ── UPGRADED DESTINATION HOSPITAL SECTION ── */}
-            <div ref={destinationRef} className="pt-2 border-t border-gray-100">
-              <div className="flex items-center justify-between mb-1.5">
-                <label className="text-sm font-semibold text-gray-700 flex items-center gap-1.5">
-                  <Building2 size={16} className="text-emerald-600" />
-                  Destination Hospital / Address
-                  <span className="text-[11px] font-normal text-gray-400 bg-gray-100 px-2 py-0.5 rounded-full">
-                    Optional
-                  </span>
-                </label>
-                <button
-                  type="button"
-                  onClick={() => setShowHospitalModal(true)}
-                  className="text-xs text-emerald-600 hover:text-emerald-700 font-semibold flex items-center gap-1 bg-emerald-50 hover:bg-emerald-100 px-2.5 py-1 rounded-lg border border-emerald-100 transition-all active:scale-95"
-                >
-                  <Hospital size={12} />
-                  <span>Browse Hospitals ({nearbyHospitals.length})</span>
+                  <p className="text-[11px] text-gray-600 leading-relaxed">
+                    Life-threatening or critical cases. Instant siren dispatch & auto-triage to nearest ER hospital.
+                  </p>
+                  {requestMode === 'emergency' && (
+                    <span className="inline-block mt-2 text-[10px] font-bold text-rose-700 bg-rose-100/80 px-2 py-0.5 rounded-md">
+                      ⚡ 3–5 min arrival
+                    </span>
+                  )}
                 </button>
-              </div>
 
-              {/* Quick Hospital Preset Chips (Prioritized by proximity from pickup spot) */}
-              <div className="flex items-center gap-1.5 overflow-x-auto pb-2 scrollbar-hide">
+                {/* General Request Card */}
                 <button
                   type="button"
-                  onClick={() => selectHospital(null)}
-                  className={`shrink-0 text-[11px] font-medium px-2.5 py-1 rounded-lg border transition-all active:scale-95 ${
-                    !form.destination
-                      ? 'bg-emerald-600 text-white border-emerald-600 shadow-sm'
-                      : 'bg-gray-50 hover:bg-gray-100 text-gray-600 border-gray-200'
+                  onClick={() => handleModeSwitch('general')}
+                  className={`p-3.5 rounded-2xl border-2 text-left transition-all cursor-pointer relative ${
+                    requestMode === 'general'
+                      ? 'border-blue-500 bg-blue-50/70 shadow-sm ring-2 ring-blue-500/15'
+                      : 'border-gray-200 bg-gray-50/50 hover:border-blue-200'
                   }`}
                 >
-                  🚑 Nearest Emergency ER (Auto)
+                  <div className="flex items-center justify-between mb-1">
+                    <span className="font-bold text-sm text-blue-700 flex items-center gap-1.5">
+                      <span>🏥</span>
+                      <span>General Transfer</span>
+                    </span>
+                    <span className="text-[9.5px] font-black bg-blue-600 text-white px-2 py-0.5 rounded-full tracking-wide">
+                      STANDARD
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-gray-600 leading-relaxed">
+                    Routine hospital checkup, patient discharge, or non-critical transfer. Basic ambulance & optional scheduling.
+                  </p>
+                  {requestMode === 'general' && (
+                    <span className="inline-block mt-2 text-[10px] font-bold text-blue-700 bg-blue-100/80 px-2 py-0.5 rounded-md">
+                      🕒 12–18 min arrival
+                    </span>
+                  )}
                 </button>
-                {nearbyHospitals.slice(0, 7).map((h) => {
-                  const isSelected = form.destination === h.name;
-                  return (
+              </div>
+
+              {/* Optional Scheduling for General Mode */}
+              {requestMode === 'general' && (
+                <div className="pt-2 border-t border-gray-100 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-bold text-gray-700">Pickup Schedule</span>
+                    <span className="text-[11px] text-gray-400">Request immediately or schedule</span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
                     <button
-                      key={h.id}
                       type="button"
-                      onClick={() => selectHospital(h)}
-                      className={`shrink-0 text-[11px] font-medium px-2.5 py-1 rounded-lg border transition-all active:scale-95 flex items-center gap-1 ${
-                        isSelected
-                          ? 'bg-emerald-600 text-white border-emerald-600 shadow-sm font-bold'
-                          : 'bg-gray-50 hover:bg-emerald-50 text-gray-700 border-gray-200 hover:border-emerald-200'
+                      onClick={() => setScheduleOption('now')}
+                      className={`py-2 px-3 rounded-xl text-xs font-semibold border transition ${
+                        scheduleOption === 'now'
+                          ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
+                          : 'bg-white text-gray-700 border-gray-200 hover:bg-gray-50'
                       }`}
                     >
-                      <span>{h.icon}</span>
-                      <span>{h.shortName || h.name}</span>
-                      {h.distance !== undefined && (
-                        <span className={`text-[10px] px-1.5 py-0.2 rounded-full font-mono ${
-                          isSelected ? 'bg-white/25 text-white' : 'bg-emerald-100 text-emerald-800'
-                        }`}>
-                          {h.distance}km
-                        </span>
-                      )}
+                      ⚡ Transfer Now
                     </button>
-                  );
-                })}
-              </div>
-
-              {/* Main Hospital Input with Dropdown */}
-              <div className="relative">
-                <input
-                  type="text"
-                  name="destination"
-                  placeholder="e.g. Dhaka Medical College, Square Hospital, or search area..."
-                  value={form.destination}
-                  onFocus={() => setShowHospitalDropdown(true)}
-                  onChange={(e) => {
-                    handleChange(e);
-                    setShowHospitalDropdown(true);
-                  }}
-                  className="w-full pl-10 pr-16 py-3 rounded-xl border border-gray-200 text-sm transition-all focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500"
-                />
-                <Building2 size={17} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-emerald-600 pointer-events-none" />
-
-                <div className="absolute right-2.5 top-1/2 -translate-y-1/2 flex items-center gap-1">
-                  {form.destination && (
                     <button
                       type="button"
-                      onClick={() => selectHospital(null)}
-                      className="p-1 text-gray-400 hover:text-gray-600 rounded-full hover:bg-gray-100 transition-colors"
-                      title="Clear destination"
+                      onClick={() => setScheduleOption('scheduled')}
+                      className={`py-2 px-3 rounded-xl text-xs font-semibold border transition ${
+                        scheduleOption === 'scheduled'
+                          ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
+                          : 'bg-white text-gray-700 border-gray-200 hover:bg-gray-50'
+                      }`}
+                    >
+                      📅 Schedule Time
+                    </button>
+                  </div>
+                  {scheduleOption === 'scheduled' && (
+                    <input
+                      type="datetime-local"
+                      value={scheduledTime}
+                      onChange={(e) => setScheduledTime(e.target.value)}
+                      className="w-full px-3 py-2 rounded-xl border border-gray-200 text-xs text-gray-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    />
+                  )}
+                </div>
+              )}
+            </div>
+
+            {/* 2. Patient Information */}
+            <div className="bg-white rounded-2xl border border-gray-200/90 p-4 shadow-xs space-y-3.5">
+              <span className="text-xs font-bold text-gray-500 uppercase tracking-wider block">Patient Information</span>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <Input
+                  label="Patient Name"
+                  name="patientName"
+                  placeholder="Full name of patient"
+                  value={form.patientName}
+                  onChange={handleChange}
+                  error={errors.patientName}
+                  required
+                />
+                <Select
+                  label={requestMode === 'emergency' ? 'Emergency Nature' : 'Reason for Transfer'}
+                  name="emergencyType"
+                  placeholder={requestMode === 'emergency' ? 'Select emergency nature' : 'Select reason'}
+                  value={form.emergencyType}
+                  onChange={handleChange}
+                  options={EMERGENCY_TYPES}
+                  error={errors.emergencyType}
+                  required
+                />
+              </div>
+            </div>
+
+            {/* 3. Streamlined Route & Locations Card */}
+            <div className="bg-white rounded-2xl border border-gray-200/90 p-4 shadow-xs space-y-3.5">
+              <div className="flex items-center justify-between pb-1.5 border-b border-gray-100">
+                <span className="text-xs font-bold text-gray-500 uppercase tracking-wider">Pickup & Hospital Route</span>
+                <span className="text-[11px] font-semibold text-emerald-700 bg-emerald-50 px-2.5 py-0.5 rounded-full border border-emerald-100 flex items-center gap-1">
+                  <Sparkles size={11} /> Auto-GPS Ready
+                </span>
+              </div>
+
+              {/* Action Toolbar for Pickup: Locate Me | Select Map | Choose Area */}
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleDetectLiveGPS}
+                  disabled={geocodingLoading || geoLoading}
+                  className="flex-1 flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-xl border border-emerald-200 bg-emerald-50/70 hover:bg-emerald-100 text-emerald-800 text-xs font-bold transition active:scale-95 shadow-2xs"
+                  title="Detect live device GPS"
+                >
+                  <Navigation size={13} className={geocodingLoading || geoLoading ? 'animate-spin text-emerald-600' : 'text-emerald-600'} />
+                  <span>Locate Me</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowMapPicker((v) => !v);
+                    if (showAreaDropdown) setShowAreaDropdown(false);
+                  }}
+                  className={`flex-1 flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-xl border text-xs font-bold transition active:scale-95 shadow-2xs ${
+                    showMapPicker
+                      ? 'bg-blue-600 border-blue-600 text-white'
+                      : 'bg-blue-50/70 border-blue-200 hover:bg-blue-100 text-blue-800'
+                  }`}
+                >
+                  <Map size={13} />
+                  <span>{showMapPicker ? 'Hide Map' : 'Map Pin'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowAreaDropdown((v) => !v);
+                    if (showMapPicker) setShowMapPicker(false);
+                  }}
+                  className={`flex-1 flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-xl border text-xs font-bold transition active:scale-95 shadow-2xs ${
+                    showAreaDropdown
+                      ? 'bg-indigo-600 border-indigo-600 text-white'
+                      : 'bg-indigo-50/70 border-indigo-200 hover:bg-indigo-100 text-indigo-800'
+                  }`}
+                >
+                  <Building2 size={13} />
+                  <span>Areas ▾</span>
+                </button>
+              </div>
+
+              {/* Area Presets Drawer */}
+              {showAreaDropdown && (
+                <div className="p-3 bg-indigo-50/60 border border-indigo-100 rounded-xl space-y-2 animate-fade-in">
+                  <div className="flex items-center justify-between pb-1 border-b border-indigo-100/80">
+                    <span className="text-xs font-bold text-indigo-950 flex items-center gap-1">
+                      <span>🏢</span> Select Landmark / Area:
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setShowAreaDropdown(false)}
+                      className="text-[11px] text-indigo-600 font-semibold hover:underline"
+                    >
+                      Close ✕
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                    {PRESET_LOCATIONS.map((preset, idx) => (
+                      <button
+                        key={idx}
+                        type="button"
+                        onClick={() => {
+                          selectPreset(preset);
+                          setShowAreaDropdown(false);
+                        }}
+                        className="flex items-center gap-1.5 p-2 rounded-lg text-left text-[11px] font-medium bg-white hover:bg-indigo-100/80 text-gray-800 border border-indigo-100 transition-all active:scale-95 shadow-2xs"
+                      >
+                        <span className="shrink-0">{preset.icon}</span>
+                        <span className="truncate">{preset.label}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Interactive Map Picker */}
+              {showMapPicker && (
+                <div className="rounded-2xl overflow-hidden border border-blue-200 shadow-md animate-fade-in">
+                  <div className="bg-gradient-to-r from-blue-600 to-indigo-600 text-white px-3.5 py-2 text-xs font-semibold flex items-center justify-between shadow-xs">
+                    <span className="flex items-center gap-1.5">
+                      <span>📍</span> Click anywhere on map to pinpoint pickup spot
+                    </span>
+                    <span className="font-mono text-[10.5px] bg-white/20 px-2 py-0.5 rounded-full">
+                      {pickupCoords.lat.toFixed(4)}, {pickupCoords.lng.toFixed(4)}
+                    </span>
+                  </div>
+                  <div className="h-60 w-full">
+                    <MapView
+                      center={[pickupCoords.lat, pickupCoords.lng]}
+                      userLocation={pickupCoords}
+                      ambulances={nearbyAmbulances}
+                      hospitals={nearbyHospitals}
+                      onLocationSelect={handleMapPin}
+                      onHospitalClick={selectHospital}
+                      zoom={15}
+                      height="100%"
+                    />
+                  </div>
+                  <div className="bg-blue-50 px-3 py-1.5 text-[11px] text-blue-700 flex items-center justify-between border-t border-blue-100">
+                    <span className="truncate">✅ Pinned at: {form.pickupLocation || 'Selected coordinates'}</span>
+                    <button
+                      type="button"
+                      onClick={() => setShowMapPicker(false)}
+                      className="font-bold text-blue-800 hover:underline shrink-0 ml-2"
+                    >
+                      Confirm Spot
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* Pickup Address Input Field */}
+              <div>
+                <label className="text-xs font-bold text-gray-700 mb-1 flex items-center gap-1">
+                  <span>📍</span>
+                  <span>Pickup Location</span>
+                </label>
+                <div className="relative">
+                  <input
+                    type="text"
+                    name="pickupLocation"
+                    placeholder="Enter house, road, area, or locate above..."
+                    value={form.pickupLocation}
+                    onChange={handleAddressInputChange}
+                    className={`w-full pl-9 pr-9 py-2.5 rounded-xl border text-xs sm:text-sm transition-all focus:outline-none focus:ring-2 focus:ring-primary-500/20 ${
+                      errors.pickupLocation ? 'border-red-500' : 'border-gray-200'
+                    }`}
+                  />
+                  <MapPin size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-rose-500 pointer-events-none" />
+                  
+                  {form.pickupLocation && (
+                    <button
+                      type="button"
+                      onClick={() => setForm((p) => ({ ...p, pickupLocation: '' }))}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 p-1 text-gray-400 hover:text-gray-600 rounded-full"
                     >
                       <X size={14} />
                     </button>
                   )}
-                  <button
-                    type="button"
-                    onClick={() => setShowHospitalDropdown((v) => !v)}
-                    className="p-1 text-gray-400 hover:text-gray-600 rounded-lg hover:bg-gray-100 transition-colors"
-                  >
-                    <ChevronDown size={16} className={`transition-transform duration-200 ${showHospitalDropdown ? 'rotate-180 text-emerald-600' : ''}`} />
-                  </button>
-                </div>
 
-                {/* Dropdown Menu */}
-                {showHospitalDropdown && (
-                  <div className="absolute left-0 right-0 top-full mt-1.5 bg-white rounded-2xl shadow-2xl border border-gray-100 z-50 overflow-hidden divide-y divide-gray-100 max-h-72 overflow-y-auto">
-                    {/* Auto-triage Option */}
-                    <div
-                      onClick={() => selectHospital(null)}
-                      className={`p-3 cursor-pointer flex items-center justify-between text-xs transition-colors ${
-                        !form.destination ? 'bg-emerald-50/70 font-semibold text-emerald-800' : 'hover:bg-gray-50 text-gray-700'
-                      }`}
-                    >
-                      <div className="flex items-center gap-2.5">
-                        <span className="text-base">🚑</span>
-                        <div>
-                          <p className="font-bold text-gray-900">Auto-Route to Nearest Emergency Hospital</p>
-                          <p className="text-[11px] text-gray-500">Recommended for urgent triage — Driver chooses quickest route</p>
-                        </div>
-                      </div>
-                      {!form.destination && <Check size={16} className="text-emerald-600 shrink-0" />}
-                    </div>
-
-                    {/* Hospital List Items */}
-                    {filteredHospitals.map((h) => {
-                      const isSelected = form.destination === h.name;
-                      return (
+                  {/* Suggestions Dropdown */}
+                  {searchSuggestions.length > 0 && (
+                    <div className="absolute left-0 right-0 top-full mt-1.5 bg-white rounded-xl shadow-xl border border-gray-100 z-50 overflow-hidden divide-y divide-gray-50 max-h-56 overflow-y-auto">
+                      {searchSuggestions.map((item, idx) => (
                         <div
-                          key={h.id}
-                          onClick={() => selectHospital(h)}
-                          className={`p-3 cursor-pointer flex items-start justify-between gap-3 text-xs transition-colors ${
-                            isSelected ? 'bg-emerald-50 font-semibold text-emerald-900' : 'hover:bg-gray-50 text-gray-700'
-                          }`}
+                          key={idx}
+                          onClick={() => selectSuggestion(item)}
+                          className="p-2.5 hover:bg-gray-50 cursor-pointer flex items-start gap-2 text-xs text-gray-700 transition-colors"
                         >
-                          <div className="flex items-start gap-2.5 min-w-0">
-                            <span className="text-base shrink-0 mt-0.5">{h.icon}</span>
-                            <div className="min-w-0">
-                              <p className="font-bold text-gray-900 truncate">{h.name}</p>
-                              <div className="flex items-center gap-1.5 flex-wrap mt-0.5">
-                                {h.distance !== undefined && (
-                                  <span className="text-[10px] font-bold text-emerald-800 bg-emerald-100/70 px-1.5 py-0.2 rounded">
-                                    📍 {h.distance} km (~{h.estimatedTime}m)
-                                  </span>
-                                )}
-                                <span className="text-[11px] text-gray-500 truncate">{h.area}</span>
-                              </div>
-                              <p className="text-[11px] text-emerald-700 font-medium mt-0.5">⚡ {h.emergency}</p>
-                            </div>
-                          </div>
-                          <div className="shrink-0 text-right">
-                            <span className="inline-block text-[10px] font-semibold bg-gray-100 text-gray-600 px-2 py-0.5 rounded-full mb-1">
-                              {h.type.includes('Gov') ? 'Govt' : 'Private'}
-                            </span>
-                            {isSelected && <Check size={16} className="text-emerald-600 ml-auto" />}
-                          </div>
+                          <MapPin size={13} className="text-rose-500 mt-0.5 shrink-0" />
+                          <span className="line-clamp-2">{item.display_name}</span>
                         </div>
-                      );
-                    })}
-
-                    {filteredHospitals.length === 0 && (
-                      <div className="p-4 text-center text-xs text-gray-500">
-                        <p>No predefined hospitals matching &quot;{form.destination}&quot;</p>
-                        <p className="text-[11px] text-gray-400 mt-1">You can still type any custom address or hospital name.</p>
-                      </div>
-                    )}
-                  </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+                {errors.pickupLocation && (
+                  <p className="text-xs text-red-500 mt-1">{errors.pickupLocation}</p>
                 )}
               </div>
 
-              {/* Selected Hospital Highlight Card */}
-              {matchedHospital ? (
-                <div className="mt-2.5 p-3 rounded-xl bg-emerald-50/80 border border-emerald-200 flex items-start justify-between gap-3 text-xs">
-                  <div className="flex items-start gap-2.5">
-                    <span className="text-xl shrink-0 mt-0.5">{matchedHospital.icon}</span>
-                    <div>
-                      <div className="flex items-center gap-1.5">
-                        <span className="font-bold text-emerald-900">{matchedHospital.name}</span>
-                        <span className="text-[10px] font-semibold bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded-full">
-                          Verified Destination
-                        </span>
-                      </div>
-                      <p className="text-gray-600 text-[11px] mt-0.5">📍 {matchedHospital.area}</p>
-                      <p className="text-emerald-700 font-medium text-[11px] mt-0.5">🚨 {matchedHospital.emergency}</p>
-                      {matchedHospital.hotline && (
-                        <p className="text-gray-500 text-[11px] mt-0.5 flex items-center gap-1">
-                          <Phone size={10} className="text-emerald-600" />
-                          <span>Emergency Hotline: <strong>{matchedHospital.hotline}</strong></span>
-                        </p>
-                      )}
-                    </div>
+              {/* Destination Hospital Section */}
+              <div ref={destinationRef} className="pt-2 border-t border-gray-100 space-y-2">
+                <div className="flex items-center justify-between">
+                  <label className="text-xs font-bold text-gray-700 flex items-center gap-1.5">
+                    <span>🏥</span>
+                    <span>Destination Hospital</span>
+                    <span className="text-[10px] text-gray-400 bg-gray-100 px-1.5 py-0.2 rounded-full">
+                      Optional
+                    </span>
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => setShowHospitalModal(true)}
+                    className="text-[11px] text-emerald-700 hover:text-emerald-800 font-bold flex items-center gap-1 bg-emerald-50 hover:bg-emerald-100 px-2 py-0.5 rounded-lg border border-emerald-200 transition"
+                  >
+                    <Hospital size={11} />
+                    <span>Browse ({nearbyHospitals.length})</span>
+                  </button>
+                </div>
+
+                {/* Quick Hospital Chips */}
+                <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-hide">
+                  <button
+                    type="button"
+                    onClick={() => selectHospital(null)}
+                    className={`shrink-0 text-[11px] font-semibold px-2.5 py-1 rounded-lg border transition-all ${
+                      !form.destination
+                        ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
+                        : 'bg-gray-50 hover:bg-gray-100 text-gray-600 border-gray-200'
+                    }`}
+                  >
+                    🚑 Auto-ER (Nearest)
+                  </button>
+                  {nearbyHospitals.slice(0, 4).map((h) => {
+                    const isSelected = form.destination === h.name;
+                    return (
+                      <button
+                        key={h.id}
+                        type="button"
+                        onClick={() => selectHospital(h)}
+                        className={`shrink-0 text-[11px] font-medium px-2.5 py-1 rounded-lg border transition-all flex items-center gap-1 ${
+                          isSelected
+                            ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs font-bold'
+                            : 'bg-gray-50 hover:bg-emerald-50 text-gray-700 border-gray-200'
+                        }`}
+                      >
+                        <span>{h.icon}</span>
+                        <span className="truncate max-w-[120px]">{h.shortName || h.name}</span>
+                        {h.distance !== undefined && (
+                          <span className={`text-[9.5px] px-1 py-0.2 rounded-full font-mono ${
+                            isSelected ? 'bg-white/25 text-white' : 'bg-emerald-100 text-emerald-800'
+                          }`}>
+                            {h.distance}km
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Main Destination Input */}
+                <div className="relative">
+                  <input
+                    type="text"
+                    name="destination"
+                    placeholder="Search hospital or area (or leave blank for nearest ER)..."
+                    value={form.destination}
+                    onFocus={() => setShowHospitalDropdown(true)}
+                    onChange={(e) => {
+                      handleChange(e);
+                      setShowHospitalDropdown(true);
+                    }}
+                    className="w-full pl-9 pr-14 py-2.5 rounded-xl border border-gray-200 text-xs sm:text-sm transition-all focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500"
+                  />
+                  <Building2 size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-emerald-600 pointer-events-none" />
+
+                  <div className="absolute right-2.5 top-1/2 -translate-y-1/2 flex items-center gap-1">
+                    {form.destination && (
+                      <button
+                        type="button"
+                        onClick={() => selectHospital(null)}
+                        className="p-1 text-gray-400 hover:text-gray-600 rounded-full"
+                        title="Clear destination"
+                      >
+                        <X size={13} />
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setShowHospitalDropdown((v) => !v)}
+                      className="p-1 text-gray-400 hover:text-gray-600 rounded-lg"
+                    >
+                      <ChevronDown size={15} className={`transition-transform duration-200 ${showHospitalDropdown ? 'rotate-180 text-emerald-600' : ''}`} />
+                    </button>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => selectHospital(null)}
-                    className="text-gray-400 hover:text-red-500 p-1 shrink-0"
-                    title="Change hospital"
-                  >
-                    <X size={15} />
-                  </button>
+
+                  {/* Hospital Dropdown */}
+                  {showHospitalDropdown && (
+                    <div className="absolute left-0 right-0 top-full mt-1.5 bg-white rounded-2xl shadow-2xl border border-gray-100 z-50 overflow-hidden divide-y divide-gray-100 max-h-64 overflow-y-auto">
+                      <div
+                        onClick={() => selectHospital(null)}
+                        className={`p-2.5 cursor-pointer flex items-center justify-between text-xs transition-colors ${
+                          !form.destination ? 'bg-emerald-50/70 font-semibold text-emerald-800' : 'hover:bg-gray-50 text-gray-700'
+                        }`}
+                      >
+                        <div className="flex items-center gap-2">
+                          <span>🚑</span>
+                          <div>
+                            <p className="font-bold text-gray-900">Auto-Route to Nearest Emergency ER</p>
+                            <p className="text-[10px] text-gray-500">Fastest triage path chosen by dispatch</p>
+                          </div>
+                        </div>
+                        {!form.destination && <Check size={15} className="text-emerald-600 shrink-0" />}
+                      </div>
+
+                      {filteredHospitals.map((h) => {
+                        const isSelected = form.destination === h.name;
+                        return (
+                          <div
+                            key={h.id}
+                            onClick={() => selectHospital(h)}
+                            className={`p-2.5 cursor-pointer flex items-start justify-between gap-2 text-xs transition-colors ${
+                              isSelected ? 'bg-emerald-50 font-semibold text-emerald-900' : 'hover:bg-gray-50 text-gray-700'
+                            }`}
+                          >
+                            <div className="flex items-start gap-2 min-w-0">
+                              <span className="shrink-0 mt-0.5">{h.icon}</span>
+                              <div className="min-w-0">
+                                <p className="font-bold text-gray-900 truncate">{h.name}</p>
+                                <p className="text-[10.5px] text-gray-500 truncate">{h.area}</p>
+                              </div>
+                            </div>
+                            {h.distance !== undefined && (
+                              <span className="text-[10px] font-bold text-emerald-800 bg-emerald-100/70 px-1.5 py-0.5 rounded shrink-0">
+                                {h.distance} km
+                              </span>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
-              ) : form.destination ? (
-                <div className="mt-2 flex items-center justify-between text-xs text-gray-500 bg-gray-50 px-3 py-1.5 rounded-lg border border-gray-100">
-                  <span className="truncate">Destination set to: <strong className="text-gray-800">{form.destination}</strong></span>
-                  <button
-                    type="button"
-                    onClick={() => selectHospital(null)}
-                    className="text-red-500 text-[11px] font-semibold ml-2 hover:underline shrink-0"
-                  >
-                    Clear
-                  </button>
-                </div>
-              ) : (
-                <p className="mt-2 text-[11px] text-gray-500 flex items-center gap-1.5 bg-slate-50 px-3 py-1.5 rounded-lg border border-slate-100">
-                  <Info size={12} className="text-blue-500 shrink-0" />
-                  <span>
-                    <strong>Optional:</strong> If left blank, driver will auto-navigate to the nearest capable emergency triage hospital.
+
+                {matchedHospital && (
+                  <div className="p-2.5 rounded-xl bg-emerald-50/80 border border-emerald-200 flex items-center justify-between text-xs text-emerald-900">
+                    <span className="truncate font-semibold">🏥 {matchedHospital.name} ({matchedHospital.area})</span>
+                    <button
+                      type="button"
+                      onClick={() => selectHospital(null)}
+                      className="text-emerald-600 hover:text-rose-600 text-[11px] font-bold shrink-0 ml-2"
+                    >
+                      Clear
+                    </button>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* 4. Medical Notes */}
+            <div className="bg-white rounded-2xl border border-gray-200/90 p-4 shadow-xs">
+              <Textarea
+                label="Medical Notes / Symptoms (Optional)"
+                name="notes"
+                placeholder="e.g. Difficulty breathing, conscious, wheelchair / stretcher needed..."
+                value={form.notes}
+                onChange={handleChange}
+                rows={2}
+              />
+            </div>
+          </div>
+
+          {/* Right Column: Ambulance Type & Live Booking Summary */}
+          <div className="lg:col-span-5 space-y-4">
+            <div className="lg:sticky lg:top-20 space-y-4">
+              
+              {/* Ambulance Category Selection */}
+              <div className="bg-white rounded-2xl border border-gray-200/90 p-4 shadow-xs space-y-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold text-gray-500 uppercase tracking-wider">Select Ambulance</span>
+                  <span className="text-[10.5px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200">
+                    🟢 {nearbyCounts.totalAvailable} Units Ready
                   </span>
-                </p>
-              )}
-            </div>
-          </div>
+                </div>
 
-          {/* Ambulance selector */}
-          <div className="bg-white rounded-2xl border border-gray-100 p-4 space-y-3">
-            <div className="flex items-center justify-between">
-              <h2 className="font-bold text-gray-800 text-sm">Ambulance Category</h2>
-              <span className="text-[11px] font-bold text-emerald-700 bg-emerald-50 px-2.5 py-0.5 rounded-full border border-emerald-200">
-                🟢 {nearbyCounts.totalAvailable} Units Ready Near You
-              </span>
-            </div>
-            <AmbulanceTypeSelector
-              selected={form.ambulanceType}
-              requestMode={requestMode}
-              nearbyCounts={nearbyCounts}
-              onChange={(val) => {
-                setForm((p) => ({ ...p, ambulanceType: val }));
-                if (errors.ambulanceType) setErrors((p) => ({ ...p, ambulanceType: '' }));
-              }}
-              onSelect={(val) => {
-                setForm((p) => ({ ...p, ambulanceType: val }));
-                if (errors.ambulanceType) setErrors((p) => ({ ...p, ambulanceType: '' }));
-              }}
-              error={errors.ambulanceType}
-            />
-          </div>
+                <AmbulanceTypeSelector
+                  selected={form.ambulanceType}
+                  requestMode={requestMode}
+                  nearbyCounts={nearbyCounts}
+                  onChange={(val) => {
+                    setForm((p) => ({ ...p, ambulanceType: val }));
+                    if (errors.ambulanceType) setErrors((p) => ({ ...p, ambulanceType: '' }));
+                  }}
+                  onSelect={(val) => {
+                    setForm((p) => ({ ...p, ambulanceType: val }));
+                    if (errors.ambulanceType) setErrors((p) => ({ ...p, ambulanceType: '' }));
+                  }}
+                  error={errors.ambulanceType}
+                />
+              </div>
 
-          {/* Additional notes */}
-          <div className="bg-white rounded-2xl border border-gray-100 p-4">
-            <Textarea
-              label="Medical Notes / Symptoms (Optional)"
-              name="notes"
-              placeholder="e.g. Difficulty breathing, conscious, stretcher needed..."
-              value={form.notes}
-              onChange={handleChange}
-              rows={3}
-            />
-          </div>
-
-          {/* Estimated Fare & Response Summary */}
-          <div className={`rounded-2xl p-4 border flex items-center justify-between ${
-            requestMode === 'emergency'
-              ? 'bg-red-50/80 border-red-200'
-              : 'bg-blue-50/80 border-blue-200'
-          }`}>
-            <div>
-              <p className="text-xs font-semibold text-gray-600">
-                {requestMode === 'emergency' ? '⚡ Priority Emergency Dispatch' : '🏥 Standard General Transfer'}
-              </p>
-              <p className={`text-xs font-bold mt-0.5 ${
-                requestMode === 'emergency' ? 'text-red-700' : 'text-blue-700'
+              {/* Live Fare & Dispatch Summary Card */}
+              <div className={`rounded-2xl p-4 border shadow-sm space-y-3 ${
+                requestMode === 'emergency'
+                  ? 'bg-rose-50/70 border-rose-200 text-rose-950'
+                  : 'bg-blue-50/70 border-blue-200 text-blue-950'
               }`}>
-                {requestMode === 'emergency'
-                  ? `Fastest Response: 3–5 min • ${nearbyCounts.totalAvailable} nearby ambulances ready`
-                  : `Standard Response: 12–18 min • ${nearbyCounts.totalAvailable} nearby ambulances ready`}
-              </p>
-            </div>
-            <div className="text-right shrink-0">
-              <span className="text-[10px] text-gray-500 block font-semibold uppercase">Estimated Fare</span>
-              <span className={`text-lg font-black ${
-                requestMode === 'emergency' ? 'text-red-700' : 'text-blue-700'
-              }`}>
-                BDT {estimatedFare.toLocaleString()}
-              </span>
+                <div className="flex items-center justify-between pb-2 border-b border-black/5">
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-base">{requestMode === 'emergency' ? '🚨' : '🏥'}</span>
+                    <span className="font-bold text-xs uppercase tracking-wide">
+                      {requestMode === 'emergency' ? 'Priority Emergency Triage' : 'Standard Transfer'}
+                    </span>
+                  </div>
+                  <span className={`text-[10px] font-black px-2 py-0.5 rounded-full ${
+                    requestMode === 'emergency' ? 'bg-rose-600 text-white' : 'bg-blue-600 text-white'
+                  }`}>
+                    {requestMode === 'emergency' ? '3–5 MIN ETA' : '12–18 MIN ETA'}
+                  </span>
+                </div>
+
+                <div className="space-y-1.5 text-xs">
+                  <div className="flex items-center justify-between text-gray-600">
+                    <span>Vehicle Class:</span>
+                    <strong className="text-gray-900">{form.ambulanceType} Ambulance</strong>
+                  </div>
+                  <div className="flex items-center justify-between text-gray-600">
+                    <span>Nearest Available:</span>
+                    <span className="text-emerald-700 font-semibold">{nearbyCounts[form.ambulanceType] || 2} ready within 2.5km</span>
+                  </div>
+                  <div className="flex items-center justify-between text-gray-600">
+                    <span>Destination ER:</span>
+                    <span className="text-gray-900 truncate max-w-[170px] text-right font-medium">
+                      {form.destination || 'Auto-Route to Closest ER'}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="pt-2 border-t border-black/5 flex items-center justify-between">
+                  <span className="text-xs font-bold text-gray-700">Estimated Total Fare</span>
+                  <span className={`text-xl font-black ${
+                    requestMode === 'emergency' ? 'text-rose-700' : 'text-blue-700'
+                  }`}>
+                    BDT {estimatedFare.toLocaleString()}
+                  </span>
+                </div>
+
+                {/* Primary Dispatch CTA */}
+                <Button
+                  type="submit"
+                  fullWidth
+                  size="xl"
+                  loading={loading}
+                  className={`w-full py-3.5 rounded-xl font-bold text-white shadow-lg transition-all active:scale-98 ${
+                    requestMode === 'emergency'
+                      ? 'bg-rose-600 hover:bg-rose-700 shadow-rose-500/25'
+                      : 'bg-blue-600 hover:bg-blue-700 shadow-blue-500/25'
+                  }`}
+                >
+                  {requestMode === 'emergency'
+                    ? `🚨 Dispatch Ambulance Now (BDT ${estimatedFare.toLocaleString()})`
+                    : `🏥 Confirm Transfer (BDT ${estimatedFare.toLocaleString()})`}
+                </Button>
+
+                {/* Trust Badges */}
+                <div className="pt-1 flex items-center justify-center gap-3 text-[10px] text-gray-500">
+                  <span className="flex items-center gap-1">
+                    <ShieldCheck size={12} className="text-emerald-600" />
+                    24/7 Verified Dispatch
+                  </span>
+                  <span>•</span>
+                  <span>GPS Telemetry</span>
+                  <span>•</span>
+                  <span>Certified Driver</span>
+                </div>
+              </div>
+
             </div>
           </div>
-
-          {/* Submit */}
-          <Button
-            type="submit"
-            fullWidth
-            size="xl"
-            loading={loading}
-            className={`shadow-xl ${
-              requestMode === 'emergency'
-                ? 'shadow-red-500/25 bg-red-600 hover:bg-red-700'
-                : 'shadow-blue-500/25 bg-blue-600 hover:bg-blue-700'
-            }`}
-          >
-            {requestMode === 'emergency'
-              ? `🚨 Dispatch Emergency Ambulance Now (BDT ${estimatedFare.toLocaleString()})`
-              : `🏥 Book General Ambulance (BDT ${estimatedFare.toLocaleString()})`}
-          </Button>
         </form>
       </div>
 
