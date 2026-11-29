@@ -1,50 +1,51 @@
 'use client';
-// src/components/ambulance/AmbulanceTypeSelector.jsx
+// src/components/ambulance/AmbulanceTypeSelector.jsx — High-End Medical Vehicle Selection Component
 
-import { CheckCircle } from 'lucide-react';
+import { CheckCircle2, Ambulance, HeartPulse, Activity, Zap, Shield } from 'lucide-react';
 
 const types = [
   {
     id: 'Basic',
-    label: 'Basic',
-    emoji: '🚑',
-    desc: 'Basic life support',
+    label: 'Basic (BLS)',
+    title: 'Basic Life Support',
+    desc: 'Oxygen, stretcher & certified driver',
+    icon: Ambulance,
+    iconBg: 'bg-blue-500/10 text-blue-600 dark:bg-blue-950/60 dark:text-blue-400 border-blue-200 dark:border-blue-800',
+    accentBorder: 'border-blue-600 ring-4 ring-blue-500/10 shadow-lg shadow-blue-500/10',
     generalPrice: 1000,
     emergencyPrice: 1500,
     generalEta: '12–18 min',
     emergencyEta: '3–5 min',
-    features: ['First aid', 'Oxygen', 'Stretcher'],
-    color: 'border-blue-200 bg-blue-50',
-    selectedColor: 'border-blue-500 bg-blue-100 ring-2 ring-blue-300',
-    textColor: 'text-blue-700',
+    tags: ['Oxygen Tank', 'Stretcher', 'First Aid'],
   },
   {
     id: 'Advanced',
-    label: 'Advanced',
-    emoji: '🚨',
-    desc: 'Advanced life support',
+    label: 'Advanced (ALS)',
+    title: 'Advanced Life Support',
+    desc: 'Cardiac monitor, paramedic & IV therapy',
+    icon: HeartPulse,
+    iconBg: 'bg-rose-500/10 text-rose-600 dark:bg-rose-950/60 dark:text-rose-400 border-rose-200 dark:border-rose-800',
+    accentBorder: 'border-rose-600 ring-4 ring-rose-500/10 shadow-lg shadow-rose-500/10',
+    popular: true,
     generalPrice: 1500,
     emergencyPrice: 2250,
     generalEta: '10–15 min',
     emergencyEta: '3–5 min',
-    features: ['ALS equipment', 'Paramedic', 'Cardiac monitor'],
-    color: 'border-orange-200 bg-orange-50',
-    selectedColor: 'border-orange-500 bg-orange-100 ring-2 ring-orange-300',
-    textColor: 'text-orange-700',
+    tags: ['Paramedic', 'Cardiac Defib', 'ALS Kit'],
   },
   {
     id: 'ICU',
-    label: 'ICU',
-    emoji: '🏥',
-    desc: 'Mobile ICU unit',
+    label: 'Mobile ICU',
+    title: 'Intensive Critical Care',
+    desc: 'Transport ventilator, CCU doctor & infusion',
+    icon: Activity,
+    iconBg: 'bg-purple-500/10 text-purple-600 dark:bg-purple-950/60 dark:text-purple-400 border-purple-200 dark:border-purple-800',
+    accentBorder: 'border-purple-600 ring-4 ring-purple-500/10 shadow-lg shadow-purple-500/10',
     generalPrice: 4000,
     emergencyPrice: 6000,
     generalEta: '12–18 min',
     emergencyEta: '4–7 min',
-    features: ['ICU equipment', 'Doctor onboard', 'Ventilator'],
-    color: 'border-red-200 bg-red-50',
-    selectedColor: 'border-red-500 bg-red-100 ring-2 ring-red-300',
-    textColor: 'text-red-700',
+    tags: ['Ventilator', 'Doctor Onboard', 'Syringe Pump'],
   },
 ];
 
@@ -64,78 +65,92 @@ export default function AmbulanceTypeSelector({
   const isEmergency = requestMode === 'emergency';
 
   const handleSelect = (typeId) => {
-    if (typeof onChange === 'function') {
-      onChange(typeId);
-    }
-    if (typeof onSelect === 'function') {
-      onSelect(typeId);
-    }
+    if (typeof onChange === 'function') onChange(typeId);
+    if (typeof onSelect === 'function') onSelect(typeId);
   };
 
   return (
-    <div className="space-y-2">
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+    <div className="space-y-3">
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
         {types.map((type) => {
           const isSelected = selected === type.id;
           const fare = isEmergency ? type.emergencyPrice : type.generalPrice;
           const eta = isEmergency ? type.emergencyEta : type.generalEta;
-          const availCount = nearbyCounts ? (nearbyCounts[type.id] ?? 1) : null;
+          const availCount = nearbyCounts ? nearbyCounts[type.id] ?? 2 : 2;
+          const IconComp = type.icon;
 
           return (
             <button
               key={type.id}
               type="button"
               onClick={() => handleSelect(type.id)}
-              className={[
-                'relative flex flex-col items-start p-4 rounded-2xl border-2 transition-all duration-200 text-left cursor-pointer',
-                isSelected ? type.selectedColor : type.color,
-                'hover:shadow-md active:scale-98',
-              ].join(' ')}
+              className={`relative flex flex-col justify-between p-3.5 sm:p-4 rounded-2xl border-2 transition-all duration-200 text-left cursor-pointer group active:scale-[0.98] ${
+                isSelected
+                  ? `bg-white dark:bg-slate-900 ${type.accentBorder}`
+                  : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700 shadow-xs'
+              }`}
             >
-              {isSelected && (
-                <CheckCircle
-                  size={18}
-                  className={`absolute top-3 right-3 ${type.textColor}`}
-                  fill="currentColor"
-                />
-              )}
-              <div className="flex items-center justify-between w-full mb-2">
-                <span className="text-3xl">{type.emoji}</span>
-                {availCount !== null && (
-                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200">
-                    🟢 {availCount} Nearby
-                  </span>
-                )}
-              </div>
-              <p className={`font-bold text-base ${type.textColor}`}>{type.label}</p>
-              <p className="text-xs text-gray-500 mb-1.5">{type.desc}</p>
-              <div className="flex items-center gap-1.5 flex-wrap">
-                <p className={`font-extrabold text-sm ${type.textColor}`}>
-                  BDT {fare.toLocaleString()}
+              {/* Top Row: Icon + Nearby Status + Selected Checkmark */}
+              <div>
+                <div className="flex items-center justify-between gap-2 mb-2.5">
+                  <div className={`w-9 h-9 rounded-xl flex items-center justify-center border ${type.iconBg} transition-transform group-hover:scale-105`}>
+                    <IconComp size={18} />
+                  </div>
+
+                  <div className="flex items-center gap-1.5">
+                    <span className="flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-800">
+                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-ping" />
+                      {availCount} Ready
+                    </span>
+
+                    {isSelected && (
+                      <span className="w-5 h-5 rounded-full bg-rose-600 text-white flex items-center justify-center shadow-xs">
+                        <CheckCircle2 size={13} />
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                {/* Title & Description */}
+                <h4 className="font-extrabold text-sm text-slate-900 dark:text-white leading-tight">
+                  {type.label}
+                </h4>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 line-clamp-1">
+                  {type.desc}
                 </p>
-                {isEmergency && (
-                  <span className="text-[9.5px] font-bold bg-red-600 text-white px-1.5 py-0.5 rounded">
-                    SOS Priority
+
+                {/* Price & Priority Pill */}
+                <div className="mt-2.5 flex items-baseline justify-between gap-1">
+                  <span className="text-base font-black text-slate-950 dark:text-white tracking-tight">
+                    BDT {fare.toLocaleString()}
                   </span>
-                )}
+                  <span className="text-[10px] font-bold text-rose-600 dark:text-rose-400 bg-rose-50 dark:bg-rose-950/50 px-1.5 py-0.5 rounded border border-rose-200 dark:border-rose-900">
+                    ⚡ {eta}
+                  </span>
+                </div>
               </div>
-              <p className={`text-[11px] font-semibold mt-0.5 ${isEmergency ? 'text-red-600' : 'text-blue-600'}`}>
-                {isEmergency ? `⚡ Response: ${eta}` : `⏱️ ETA: ${eta}`}
-              </p>
-              <ul className="mt-2 space-y-1">
-                {type.features.map((f) => (
-                  <li key={f} className="text-xs text-gray-600 flex items-center gap-1">
-                    <span className="w-1 h-1 rounded-full bg-gray-400" />
-                    {f}
-                  </li>
+
+              {/* Feature Chips */}
+              <div className="mt-3 pt-2.5 border-t border-slate-100 dark:border-slate-800/80 flex flex-wrap gap-1">
+                {type.tags.map((tag) => (
+                  <span
+                    key={tag}
+                    className="text-[9.5px] font-medium bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300 px-1.5 py-0.5 rounded-md border border-slate-200/60 dark:border-slate-700/60"
+                  >
+                    {tag}
+                  </span>
                 ))}
-              </ul>
+              </div>
             </button>
           );
         })}
       </div>
+
       {error && (
-        <p className="text-xs text-red-500 font-medium mt-1">⚠ {error}</p>
+        <p className="text-xs text-rose-600 dark:text-rose-400 font-bold flex items-center gap-1 mt-1">
+          <span>⚠</span>
+          <span>{error}</span>
+        </p>
       )}
     </div>
   );

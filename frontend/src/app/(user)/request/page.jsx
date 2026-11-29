@@ -637,58 +637,58 @@ export default function RequestPage() {
                 <button
                   type="button"
                   onClick={() => handleModeSwitch('emergency')}
-                  className={`p-3.5 rounded-2xl border-2 text-left transition-all cursor-pointer relative ${
+                  className={`p-4 rounded-2xl border-2 text-left transition-all cursor-pointer relative ${
                     requestMode === 'emergency'
-                      ? 'border-rose-500 bg-rose-50/70 shadow-sm ring-2 ring-rose-500/15'
-                      : 'border-gray-200 bg-gray-50/50 hover:border-rose-200'
+                      ? 'border-rose-600 bg-rose-50/50 shadow-md ring-4 ring-rose-500/10'
+                      : 'border-slate-200 bg-white hover:border-slate-300 shadow-2xs'
                   }`}
                 >
-                  <div className="flex items-center justify-between mb-1">
-                    <span className="font-bold text-sm text-rose-700 flex items-center gap-1.5">
-                      <span>🚨</span>
+                  <div className="flex items-center justify-between mb-1.5">
+                    <span className="font-extrabold text-sm text-rose-700 flex items-center gap-1.5">
+                      <span className="w-2.5 h-2.5 rounded-full bg-rose-600 animate-ping inline-block" />
                       <span>Emergency Request</span>
                     </span>
-                    <span className="text-[9.5px] font-black bg-rose-600 text-white px-2 py-0.5 rounded-full tracking-wide">
+                    <span className="text-[9.5px] font-black bg-rose-600 text-white px-2 py-0.5 rounded-full tracking-wider">
                       URGENT
                     </span>
                   </div>
-                  <p className="text-[11px] text-gray-600 leading-relaxed">
+                  <p className="text-[11px] text-slate-600 leading-relaxed">
                     Life-threatening or critical cases. Instant siren dispatch & auto-triage to nearest ER hospital.
                   </p>
-                  {requestMode === 'emergency' && (
-                    <span className="inline-block mt-2 text-[10px] font-bold text-rose-700 bg-rose-100/80 px-2 py-0.5 rounded-md">
-                      ⚡ 3–5 min arrival
+                  <div className="mt-2.5 flex items-center gap-1.5 text-[10px] font-bold text-rose-700">
+                    <span className="px-2 py-0.5 rounded-md bg-rose-100/90 border border-rose-200">
+                      ⚡ 3–5 min arrival • Siren Priority
                     </span>
-                  )}
+                  </div>
                 </button>
 
                 {/* General Request Card */}
                 <button
                   type="button"
                   onClick={() => handleModeSwitch('general')}
-                  className={`p-3.5 rounded-2xl border-2 text-left transition-all cursor-pointer relative ${
+                  className={`p-4 rounded-2xl border-2 text-left transition-all cursor-pointer relative ${
                     requestMode === 'general'
-                      ? 'border-blue-500 bg-blue-50/70 shadow-sm ring-2 ring-blue-500/15'
-                      : 'border-gray-200 bg-gray-50/50 hover:border-blue-200'
+                      ? 'border-blue-600 bg-blue-50/50 shadow-md ring-4 ring-blue-500/10'
+                      : 'border-slate-200 bg-white hover:border-slate-300 shadow-2xs'
                   }`}
                 >
-                  <div className="flex items-center justify-between mb-1">
-                    <span className="font-bold text-sm text-blue-700 flex items-center gap-1.5">
+                  <div className="flex items-center justify-between mb-1.5">
+                    <span className="font-extrabold text-sm text-blue-700 flex items-center gap-1.5">
                       <span>🏥</span>
                       <span>General Transfer</span>
                     </span>
-                    <span className="text-[9.5px] font-black bg-blue-600 text-white px-2 py-0.5 rounded-full tracking-wide">
+                    <span className="text-[9.5px] font-black bg-blue-600 text-white px-2 py-0.5 rounded-full tracking-wider">
                       STANDARD
                     </span>
                   </div>
-                  <p className="text-[11px] text-gray-600 leading-relaxed">
+                  <p className="text-[11px] text-slate-600 leading-relaxed">
                     Routine hospital checkup, patient discharge, or non-critical transfer. Basic ambulance & optional scheduling.
                   </p>
-                  {requestMode === 'general' && (
-                    <span className="inline-block mt-2 text-[10px] font-bold text-blue-700 bg-blue-100/80 px-2 py-0.5 rounded-md">
-                      🕒 12–18 min arrival
+                  <div className="mt-2.5 flex items-center gap-1.5 text-[10px] font-bold text-blue-700">
+                    <span className="px-2 py-0.5 rounded-md bg-blue-100/90 border border-blue-200">
+                      🕒 12–18 min arrival • Scheduled
                     </span>
-                  )}
+                  </div>
                 </button>
               </div>
 
@@ -771,12 +771,12 @@ export default function RequestPage() {
               </div>
 
               {/* Action Toolbar for Pickup: Locate Me | Select Map | Choose Area */}
-              <div className="flex items-center gap-2">
+              <div className="grid grid-cols-3 gap-2">
                 <button
                   type="button"
                   onClick={handleDetectLiveGPS}
                   disabled={geocodingLoading || geoLoading}
-                  className="flex-1 flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-xl border border-emerald-200 bg-emerald-50/70 hover:bg-emerald-100 text-emerald-800 text-xs font-bold transition active:scale-95 shadow-2xs"
+                  className="flex items-center justify-center gap-1.5 py-2.5 px-2 rounded-xl border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-xs font-bold transition shadow-xs cursor-pointer active:scale-95"
                   title="Detect live device GPS"
                 >
                   <Navigation size={13} className={geocodingLoading || geoLoading ? 'animate-spin text-emerald-600' : 'text-emerald-600'} />
@@ -789,10 +789,10 @@ export default function RequestPage() {
                     setShowMapPicker((v) => !v);
                     if (showAreaDropdown) setShowAreaDropdown(false);
                   }}
-                  className={`flex-1 flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-xl border text-xs font-bold transition active:scale-95 shadow-2xs ${
+                  className={`flex items-center justify-center gap-1.5 py-2.5 px-2 rounded-xl border text-xs font-bold transition shadow-xs cursor-pointer active:scale-95 ${
                     showMapPicker
                       ? 'bg-blue-600 border-blue-600 text-white'
-                      : 'bg-blue-50/70 border-blue-200 hover:bg-blue-100 text-blue-800'
+                      : 'bg-white border-slate-200 hover:bg-slate-50 text-slate-700'
                   }`}
                 >
                   <Map size={13} />
@@ -805,10 +805,10 @@ export default function RequestPage() {
                     setShowAreaDropdown((v) => !v);
                     if (showMapPicker) setShowMapPicker(false);
                   }}
-                  className={`flex-1 flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-xl border text-xs font-bold transition active:scale-95 shadow-2xs ${
+                  className={`flex items-center justify-center gap-1.5 py-2.5 px-2 rounded-xl border text-xs font-bold transition shadow-xs cursor-pointer active:scale-95 ${
                     showAreaDropdown
-                      ? 'bg-indigo-600 border-indigo-600 text-white'
-                      : 'bg-indigo-50/70 border-indigo-200 hover:bg-indigo-100 text-indigo-800'
+                      ? 'bg-slate-800 border-slate-800 text-white'
+                      : 'bg-white border-slate-200 hover:bg-slate-50 text-slate-700'
                   }`}
                 >
                   <Building2 size={13} />
@@ -1138,78 +1138,119 @@ export default function RequestPage() {
               </div>
 
               {/* Live Fare & Dispatch Summary Card */}
-              <div className={`rounded-2xl p-4 border shadow-sm space-y-3 ${
-                requestMode === 'emergency'
-                  ? 'bg-rose-50/70 border-rose-200 text-rose-950'
-                  : 'bg-blue-50/70 border-blue-200 text-blue-950'
-              }`}>
-                <div className="flex items-center justify-between pb-2 border-b border-black/5">
-                  <div className="flex items-center gap-1.5">
-                    <span className="text-base">{requestMode === 'emergency' ? '🚨' : '🏥'}</span>
-                    <span className="font-bold text-xs uppercase tracking-wide">
-                      {requestMode === 'emergency' ? 'Priority Emergency Triage' : 'Standard Transfer'}
+              <div className="rounded-3xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xl overflow-hidden">
+                {/* Ticket Top Ribbon */}
+                <div className={`p-4 text-white flex items-center justify-between ${
+                  requestMode === 'emergency'
+                    ? 'bg-gradient-to-r from-rose-600 via-red-600 to-rose-700'
+                    : 'bg-gradient-to-r from-blue-600 via-indigo-600 to-blue-700'
+                }`}>
+                  <div className="flex items-center gap-2">
+                    <span className="text-xl">{requestMode === 'emergency' ? '🚨' : '🏥'}</span>
+                    <div>
+                      <span className="font-extrabold text-xs uppercase tracking-wider block">
+                        {requestMode === 'emergency' ? 'Priority Emergency Triage' : 'Standard Transfer Dispatch'}
+                      </span>
+                      <span className="text-[10px] text-white/80">
+                        {requestMode === 'emergency' ? 'Instant Siren Auto-Route' : 'Scheduled Medical Transport'}
+                      </span>
+                    </div>
+                  </div>
+                  <span className="text-[11px] font-black px-2.5 py-1 rounded-full bg-white/20 backdrop-blur-md text-white border border-white/30 shadow-xs">
+                    {requestMode === 'emergency' ? '⚡ 3–5 MIN ETA' : '⏱️ 12–18 MIN ETA'}
+                  </span>
+                </div>
+
+                {/* Connected Route Timeline */}
+                <div className="p-4 space-y-3 bg-slate-50/60 dark:bg-slate-800/40 border-b border-slate-100 dark:border-slate-800 text-xs">
+                  <div className="space-y-1.5">
+                    <div className="flex items-start gap-2.5">
+                      <div className="w-5 h-5 rounded-full bg-emerald-500 text-white flex items-center justify-center shrink-0 mt-0.5 text-[10px] font-black">
+                        P
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Pickup</span>
+                        <p className="font-semibold text-slate-800 dark:text-slate-200 truncate">
+                          {form.pickupLocation || 'Detecting pickup spot...'}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="ml-2.5 border-l-2 border-dashed border-slate-300 dark:border-slate-700 h-3" />
+
+                    <div className="flex items-start gap-2.5">
+                      <div className="w-5 h-5 rounded-full bg-rose-600 text-white flex items-center justify-center shrink-0 mt-0.5 text-[10px] font-black">
+                        D
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Destination Hospital</span>
+                        <p className="font-bold text-rose-700 dark:text-rose-400 truncate">
+                          {form.destination || 'Auto-Route to Nearest Emergency ER'}
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Spec details grid */}
+                  <div className="grid grid-cols-2 gap-2 pt-2 border-t border-slate-200/70 dark:border-slate-750 text-xs">
+                    <div className="bg-white dark:bg-slate-800/80 p-2 rounded-xl border border-slate-200/80 dark:border-slate-700">
+                      <span className="text-[9.5px] font-bold text-slate-400 block uppercase">Vehicle Class</span>
+                      <span className="font-bold text-slate-900 dark:text-white">{form.ambulanceType} Unit</span>
+                    </div>
+                    <div className="bg-white dark:bg-slate-800/80 p-2 rounded-xl border border-slate-200/80 dark:border-slate-700">
+                      <span className="text-[9.5px] font-bold text-slate-400 block uppercase">Station Units</span>
+                      <span className="font-bold text-emerald-600 dark:text-emerald-400">{nearbyCounts[form.ambulanceType] || 2} Nearby</span>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Total Fare & CTA */}
+                <div className="p-4 space-y-3 bg-white dark:bg-slate-900">
+                  <div className="flex items-baseline justify-between">
+                    <div>
+                      <span className="text-xs font-bold text-slate-500 uppercase tracking-wider block">Estimated Total Fare</span>
+                      <span className="text-[10.5px] text-slate-400">Zero advance • Pay after arrival</span>
+                    </div>
+                    <div className="text-right">
+                      <span className={`text-2xl font-black tracking-tight ${
+                        requestMode === 'emergency' ? 'text-rose-600 dark:text-rose-400' : 'text-blue-600 dark:text-blue-400'
+                      }`}>
+                        BDT {estimatedFare.toLocaleString()}
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Primary Dispatch CTA */}
+                  <button
+                    type="submit"
+                    disabled={loading}
+                    className={`w-full py-4 px-4 rounded-2xl font-extrabold text-sm text-white shadow-xl transition-all cursor-pointer active:scale-[0.98] flex items-center justify-center gap-2 ${
+                      requestMode === 'emergency'
+                        ? 'bg-gradient-to-r from-rose-600 via-red-600 to-rose-700 hover:from-rose-500 hover:to-red-600 shadow-rose-600/30'
+                        : 'bg-gradient-to-r from-blue-600 via-indigo-600 to-blue-700 hover:from-blue-500 hover:to-indigo-600 shadow-blue-600/30'
+                    }`}
+                  >
+                    {loading ? (
+                      <div className="w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                    ) : (
+                      <>
+                        <span>{requestMode === 'emergency' ? '🚨 Dispatch Ambulance Now' : '🏥 Confirm Medical Transfer'}</span>
+                        <span className="font-black">➔</span>
+                      </>
+                    )}
+                  </button>
+
+                  {/* Trust Badges */}
+                  <div className="pt-1 flex items-center justify-center gap-3 text-[10.5px] text-slate-500">
+                    <span className="flex items-center gap-1">
+                      <ShieldCheck size={13} className="text-emerald-600" />
+                      24/7 Verified Dispatch
                     </span>
+                    <span>•</span>
+                    <span>Live GPS</span>
+                    <span>•</span>
+                    <span>Zero Advance</span>
                   </div>
-                  <span className={`text-[10px] font-black px-2 py-0.5 rounded-full ${
-                    requestMode === 'emergency' ? 'bg-rose-600 text-white' : 'bg-blue-600 text-white'
-                  }`}>
-                    {requestMode === 'emergency' ? '3–5 MIN ETA' : '12–18 MIN ETA'}
-                  </span>
-                </div>
-
-                <div className="space-y-1.5 text-xs">
-                  <div className="flex items-center justify-between text-gray-600">
-                    <span>Vehicle Class:</span>
-                    <strong className="text-gray-900">{form.ambulanceType} Ambulance</strong>
-                  </div>
-                  <div className="flex items-center justify-between text-gray-600">
-                    <span>Nearest Available:</span>
-                    <span className="text-emerald-700 font-semibold">{nearbyCounts[form.ambulanceType] || 2} ready within 2.5km</span>
-                  </div>
-                  <div className="flex items-center justify-between text-gray-600">
-                    <span>Destination ER:</span>
-                    <span className="text-gray-900 truncate max-w-[170px] text-right font-medium">
-                      {form.destination || 'Auto-Route to Closest ER'}
-                    </span>
-                  </div>
-                </div>
-
-                <div className="pt-2 border-t border-black/5 flex items-center justify-between">
-                  <span className="text-xs font-bold text-gray-700">Estimated Total Fare</span>
-                  <span className={`text-xl font-black ${
-                    requestMode === 'emergency' ? 'text-rose-700' : 'text-blue-700'
-                  }`}>
-                    BDT {estimatedFare.toLocaleString()}
-                  </span>
-                </div>
-
-                {/* Primary Dispatch CTA */}
-                <Button
-                  type="submit"
-                  fullWidth
-                  size="xl"
-                  loading={loading}
-                  className={`w-full py-3.5 rounded-xl font-bold text-white shadow-lg transition-all active:scale-98 ${
-                    requestMode === 'emergency'
-                      ? 'bg-rose-600 hover:bg-rose-700 shadow-rose-500/25'
-                      : 'bg-blue-600 hover:bg-blue-700 shadow-blue-500/25'
-                  }`}
-                >
-                  {requestMode === 'emergency'
-                    ? `🚨 Dispatch Ambulance Now (BDT ${estimatedFare.toLocaleString()})`
-                    : `🏥 Confirm Transfer (BDT ${estimatedFare.toLocaleString()})`}
-                </Button>
-
-                {/* Trust Badges */}
-                <div className="pt-1 flex items-center justify-center gap-3 text-[10px] text-gray-500">
-                  <span className="flex items-center gap-1">
-                    <ShieldCheck size={12} className="text-emerald-600" />
-                    24/7 Verified Dispatch
-                  </span>
-                  <span>•</span>
-                  <span>GPS Telemetry</span>
-                  <span>•</span>
-                  <span>Certified Driver</span>
                 </div>
               </div>
 
