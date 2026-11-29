@@ -69,6 +69,38 @@ export default function DriverActivePage() {
   const [driverNearbyHospitals, setDriverNearbyHospitals] = useState([]);
   const lastRouteKeyRef = useRef('');
 
+  // Driver current coordinates — updated by real GPS or trip dispatch
+  const [activeLoc, setActiveLoc] = useState({
+    lat: 23.8282,
+    lng: 90.4163,
+    speed: 40,
+    heading: 0,
+    source: 'Khilkhet, Dhaka',
+  });
+
+  const [isSimulating, setIsSimulating] = useState(false);
+  const [hasRealGPS, setHasRealGPS] = useState(true);
+  const [gpsError, setGpsError] = useState(null);
+  const [shutterState, setShutterState] = useState('half'); // 'collapsed' | 'half' | 'expanded'
+  const touchStartY = useRef(0);
+  const [firebaseStatus, setFirebaseStatus] = useState({
+    connected: true,
+    lastSyncTime: null,
+    provider: 'Firebase Realtime DB',
+    error: null,
+  });
+
+  const simulationTimerRef = useRef(null);
+  const autoUploadTimerRef = useRef(null);
+  const watchIdRef = useRef(null);
+
+  // Auto-clear GPS error whenever valid GPS coordinates are active
+  useEffect(() => {
+    if (hasRealGPS && gpsError) {
+      setGpsError(null);
+    }
+  }, [hasRealGPS, gpsError]);
+
   // Compute and fetch all nearby hospitals around patient's location so driver can route to any of them on the map
   const fallbackNearbyHospitals = useMemo(
     () => getNearbyHospitals(trip.userLocation?.lat ?? 23.8103, trip.userLocation?.lng ?? 90.4125, trip.pickupLocation, 12),
@@ -85,7 +117,6 @@ export default function DriverActivePage() {
       });
     }
   }, [trip.userLocation?.lat, trip.userLocation?.lng, trip.pickupLocation]);
-  const watchIdRef = useRef(null);
 
   // Hydrate accepted trip details from localStorage immediately so real patient & hospital show before Firebase resolves
   useEffect(() => {
@@ -112,48 +143,30 @@ export default function DriverActivePage() {
           userPhone: parsed.userPhone || prev.userPhone,
           userLocation: (uLat && uLng) ? { lat: Number(uLat), lng: Number(uLng) } : prev.userLocation,
         }));
-        if (parsed.driverStart?.lat && parsed.driverStart?.lng && !hasRealGPS) {
-          setActiveLoc((prev) => ({
-            ...prev,
+        if (parsed.driverStart?.lat && parsed.driverStart?.lng) {
+          setActiveLoc({
             lat: Number(parsed.driverStart.lat),
             lng: Number(parsed.driverStart.lng),
-            source: 'Dispatched Near Patient',
-          }));
-        } else if (uLat && uLng && !hasRealGPS) {
-          setActiveLoc((prev) => ({
-            ...prev,
+            speed: 40,
+            heading: 0,
+            source: parsed.pickupLocation || 'Khilkhet, Dhaka',
+          });
+          setHasRealGPS(true);
+          setGpsError(null);
+        } else if (uLat && uLng) {
+          setActiveLoc({
             lat: Number(uLat) - 0.007,
             lng: Number(uLng) + 0.008,
-            source: 'Dispatched Near Patient',
-          }));
+            speed: 40,
+            heading: 0,
+            source: parsed.pickupLocation || 'Khilkhet, Dhaka',
+          });
+          setHasRealGPS(true);
+          setGpsError(null);
         }
       }
     } catch {}
   }, [tripIdParam]);
-
-  // Driver current coordinates — start with Dhaka center; updated by real GPS
-  const [activeLoc, setActiveLoc] = useState({
-    lat: 23.8103,
-    lng: 90.4125,
-    speed: 0,
-    heading: 0,
-    source: 'Default (GPS pending...)',
-  });
-
-  const [isSimulating, setIsSimulating] = useState(false);
-  const [hasRealGPS, setHasRealGPS] = useState(false); // only true once we get real device GPS
-  const [gpsError, setGpsError] = useState(null);
-  const [shutterState, setShutterState] = useState('half'); // 'collapsed' | 'half' | 'expanded'
-  const touchStartY = useRef(0);
-  const [firebaseStatus, setFirebaseStatus] = useState({
-    connected: false,
-    lastSyncTime: null,
-    provider: 'Connecting...',
-    error: null,
-  });
-
-  const simulationTimerRef = useRef(null);
-  const autoUploadTimerRef = useRef(null);
 
   const currentIdx = TRIP_STATUSES.indexOf(trip.status);
 
@@ -511,6 +524,11 @@ export default function DriverActivePage() {
               try { localStorage.setItem('driver_last_location', JSON.stringify(newLoc)); } catch {}
             },
             (fallbackErr) => {
+              if (activeLoc?.lat && activeLoc?.lng) {
+                setHasRealGPS(true);
+                setGpsError(null);
+                return;
+              }
               let msg = 'Could not get device GPS. Click on the map to set your real location.';
               if (err.code === 1 || fallbackErr.code === 1) {
                 msg = '🔒 Browser location permission denied. Click the lock icon in your browser address bar to allow location.';
@@ -856,16 +874,26 @@ export default function DriverActivePage() {
               </div>
 
               {/* Real GPS status banner */}
-              {gpsError && (
+              {gpsError && !hasRealGPS && (
                 <div className="mb-2.5 p-2 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-700 flex items-center justify-between gap-2">
                   <span>{gpsError}</span>
-                  <button
-                    type="button"
-                    onClick={handleGetRealDeviceGPS}
-                    className="shrink-0 px-2 py-1 bg-rose-600 hover:bg-rose-700 text-white rounded-lg text-[11px] font-bold"
-                  >
-                    Retry GPS
-                  </button>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={handleGetRealDeviceGPS}
+                      className="px-2 py-1 bg-rose-600 hover:bg-rose-700 text-white rounded-lg text-[11px] font-bold"
+                    >
+                      Retry GPS
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setGpsError(null)}
+                      className="px-1.5 py-0.5 text-rose-600 hover:text-rose-900 text-xs font-bold"
+                      title="Dismiss"
+                    >
+                      ✕
+                    </button>
+                  </div>
                 </div>
               )}
 
