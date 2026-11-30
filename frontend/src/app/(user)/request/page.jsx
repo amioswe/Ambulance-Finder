@@ -407,6 +407,7 @@ export default function RequestPage() {
     // Cache the active booking in localStorage with exact chosen coordinates
     const activeBookingData = {
       id,
+      status: 'Pending',
       pickup: {
         lat: pickupCoords.lat,
         lng: pickupCoords.lng,
@@ -428,6 +429,8 @@ export default function RequestPage() {
       },
       patientName: form.patientName,
       emergencyType: form.emergencyType,
+      requestMode,
+      estimatedFare,
       ambulanceType: form.ambulanceType,
       notes: form.notes,
       createdAt: Date.now(),
@@ -447,6 +450,7 @@ export default function RequestPage() {
     try {
       localStorage.setItem('last_emergency_booking', JSON.stringify({
         id,
+        status: 'Pending',
         pickupLat: pickupCoords.lat,
         pickupLng: pickupCoords.lng,
         pickupAddress: form.pickupLocation,
@@ -455,7 +459,11 @@ export default function RequestPage() {
         destinationLng: destLng,
         patientName: form.patientName,
         emergencyType: form.emergencyType,
+        requestMode,
+        estimatedFare,
         ambulanceType: form.ambulanceType,
+        notes: form.notes,
+        phone: form.phone || '+880 1700-000000',
       }));
     } catch {}
 

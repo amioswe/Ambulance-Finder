@@ -126,8 +126,9 @@ export default function DriverDashboard() {
 
     const pLat = incomingRequest.pickupCoords?.lat;
     const pLng = incomingRequest.pickupCoords?.lng;
-    const driverStartLat = typeof pLat === 'number' ? Number((pLat - 0.0075).toFixed(6)) : 23.8231;
-    const driverStartLng = typeof pLng === 'number' ? Number((pLng + 0.0085).toFixed(6)) : 90.4263;
+    // Place driver cleanly ~0.6–0.7 km away from patient's actual pickup point (matches nearest DHA-4421 unit)
+    const driverStartLat = typeof pLat === 'number' ? Number((pLat + 0.0038).toFixed(6)) : 23.8231;
+    const driverStartLng = typeof pLng === 'number' ? Number((pLng + 0.0044).toFixed(6)) : 90.4263;
 
     try {
       localStorage.setItem('driver_active_trip', JSON.stringify({
@@ -139,7 +140,7 @@ export default function DriverDashboard() {
         estimatedFare: incomingRequest.estimatedFare,
         ambulanceType: incomingRequest.ambulanceType,
         pickupLocation: incomingRequest.pickupLocation,
-        userLocation: incomingRequest.pickupCoords || { lat: driverStartLat + 0.0075, lng: driverStartLng - 0.0085 },
+        userLocation: incomingRequest.pickupCoords || { lat: driverStartLat - 0.0038, lng: driverStartLng - 0.0044 },
         destination: incomingRequest.destination,
         destinationHospital: incomingRequest.destinationCoords
           ? { name: incomingRequest.destination, lat: incomingRequest.destinationCoords.lat, lng: incomingRequest.destinationCoords.lng }
@@ -147,15 +148,23 @@ export default function DriverDashboard() {
         userPhone: incomingRequest.user?.phone || '+880 1700-000000',
         driverStart: { lat: driverStartLat, lng: driverStartLng },
       }));
+      localStorage.removeItem('last_emergency_booking');
+      const existingBooking = localStorage.getItem(`booking_${reqId}`);
+      if (existingBooking) {
+        const parsed = JSON.parse(existingBooking);
+        parsed.status = 'Accepted';
+        localStorage.setItem(`booking_${reqId}`, JSON.stringify(parsed));
+        localStorage.setItem('current_active_booking', JSON.stringify(parsed));
+      }
     } catch {}
 
     try {
-      // Roadmap Step 4: Driver accepts request via transaction using local coordinates near patient
+      // Roadmap Step 4: Driver accepts request via transaction using nearby station coordinates
       await acceptAmbulanceRequest(reqId, {
         uid: 'driver_dha_4421',
         name: 'Tanvir Ahmed Tonmoy',
         phone: '01942809157',
-        vehicleNumber: 'DHA-AMB-4421',
+        vehicleNumber: 'DHA-4421',
         rating: 4.9,
         lat: driverStartLat,
         lng: driverStartLng,

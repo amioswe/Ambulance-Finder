@@ -37,6 +37,8 @@ import {
   subscribeToRequest,
   subscribeToUserLiveLocation,
   updateDriverLiveLocation,
+  updateRequestStatus,
+  updateDestinationHospital,
   completeOrCancelTrip,
 } from '@/lib/firebaseTracking';
 import { getNearbyHospitals, fetchRealNearbyHospitals } from '@/lib/hospitalData';
@@ -206,9 +208,26 @@ export default function DriverActivePage() {
       }
     });
 
+    // Guard helper: prevents same-device laptop GPS from collapsing ambulance onto patient pickup pin
+    const isSameSpotAsPatient = (lat, lng) => {
+      try {
+        const raw = localStorage.getItem('driver_active_trip');
+        const parsed = raw ? JSON.parse(raw) : null;
+        const pLat = parsed?.userLocation?.lat ?? trip.userLocation?.lat;
+        const pLng = parsed?.userLocation?.lng ?? trip.userLocation?.lng;
+        if (typeof pLat === 'number' && typeof pLng === 'number') {
+          return Math.abs(lat - pLat) < 0.0015 && Math.abs(lng - pLng) < 0.0015;
+        }
+      } catch {}
+      return false;
+    };
+
     if (navigator?.geolocation) {
       navigator.geolocation.getCurrentPosition(
         (pos) => {
+          if (isSameSpotAsPatient(pos.coords.latitude, pos.coords.longitude)) {
+            return; // Keep realistic nearby dispatch station offset when testing on same device
+          }
           const loc = {
             lat: pos.coords.latitude,
             lng: pos.coords.longitude,
@@ -222,43 +241,13 @@ export default function DriverActivePage() {
           broadcastLocation(loc, trip.status, true);
           try { localStorage.setItem('driver_last_location', JSON.stringify(loc)); } catch {}
         },
-        () => {
-          // Low accuracy fallback
-          navigator.geolocation.getCurrentPosition(
-            (pos) => {
-              const loc = {
-                lat: pos.coords.latitude,
-                lng: pos.coords.longitude,
-                speed: 0,
-                heading: 0,
-                source: 'Device Location (Network)',
-              };
-              setHasRealGPS(true);
-              setGpsError(null);
-              setActiveLoc(loc);
-              broadcastLocation(loc, trip.status, true);
-            },
-            () => {
-              try {
-                const saved = localStorage.getItem('driver_last_location');
-                if (saved) {
-                  const p = JSON.parse(saved);
-                  if (p?.lat && p?.lng) {
-                    setActiveLoc({ ...p, source: 'Last Known GPS' });
-                    setHasRealGPS(true);
-                  }
-                }
-              } catch {}
-            },
-            { enableHighAccuracy: false, timeout: 8000, maximumAge: 30000 }
-          );
-        },
+        () => {},
         { enableHighAccuracy: true, timeout: 12000, maximumAge: 0 }
       );
 
       watchIdRef.current = navigator.geolocation.watchPosition(
         (pos) => {
-          if (!isSimulating) {
+          if (!isSimulating && !isSameSpotAsPatient(pos.coords.latitude, pos.coords.longitude)) {
             const loc = {
               lat: pos.coords.latitude,
               lng: pos.coords.longitude,
@@ -371,9 +360,14 @@ export default function DriverActivePage() {
       });
   }, [activeLoc?.lat, activeLoc?.lng, trip.userLocation?.lat, trip.userLocation?.lng, trip.destinationHospital?.lat, trip.destinationHospital?.lng, trip.status]);
 
-  // Update activeLoc from useGeolocation hook
+  // Update activeLoc from useGeolocation hook (skip if identical to patient pickup on same device)
   useEffect(() => {
     if (geoLoc && typeof geoLoc.lat === 'number' && typeof geoLoc.lng === 'number' && !isSimulating) {
+      const pLat = trip.userLocation?.lat;
+      const pLng = trip.userLocation?.lng;
+      if (typeof pLat === 'number' && typeof pLng === 'number' && Math.abs(geoLoc.lat - pLat) < 0.0015 && Math.abs(geoLoc.lng - pLng) < 0.0015) {
+        return;
+      }
       setActiveLoc((prev) => ({
         ...prev,
         lat: geoLoc.lat,
@@ -383,7 +377,7 @@ export default function DriverActivePage() {
         source: geoLoc.label || 'Real Device Location',
       }));
     }
-  }, [geoLoc, isSimulating]);
+  }, [geoLoc, isSimulating, trip.userLocation?.lat, trip.userLocation?.lng]);
 
   // Broadcast location to Firebase & Socket
   const broadcastLocation = useCallback(async (coords = activeLoc, currentStatus = trip.status, force = false) => {
@@ -499,7 +493,7 @@ export default function DriverActivePage() {
     }
   }, [isSimulating, roadRoute, trip.status, trip.destination, trip.destinationHospital, trip.userLocation]);
 
-  // Advance to next trip status
+  // Advance to next trip status & sync immediately to User's Live Tracking page
   const handleNextStatus = async () => {
     if (currentIdx >= TRIP_STATUSES.length - 1) return;
     const nextStatus = TRIP_STATUSES[currentIdx + 1];
@@ -509,7 +503,16 @@ export default function DriverActivePage() {
     } catch {}
     setTrip((t) => ({ ...t, status: nextStatus }));
 
-    broadcastLocation(activeLoc, nextStatus);
+    // Sync status + location atomically to Firebase RTDB & BroadcastChannel
+    await updateRequestStatus(tripIdParam, nextStatus);
+    const updatedLoc =
+      nextStatus === 'Heading to Hospital' && trip.userLocation
+        ? { ...activeLoc, lat: trip.userLocation.lat, lng: trip.userLocation.lng, speed: 40 }
+        : activeLoc;
+    if (nextStatus === 'Heading to Hospital' && trip.userLocation) {
+      setActiveLoc(updatedLoc);
+    }
+    broadcastLocation(updatedLoc, nextStatus, true);
 
     if (nextStatus === 'Completed') {
       setCompleted(true);
@@ -757,24 +760,46 @@ export default function DriverActivePage() {
                 ? [trip.userLocation.lat, trip.userLocation.lng]
                 : [23.8103, 90.4125]
             }
-            userLocation={trip.userLocation}
-            driverLocation={activeLoc}
-            hospitalLocation={
-              trip.destinationHospital
+            userLocation={trip.userLocation ? { ...trip.userLocation, label: trip.pickupLocation } : null}
+            driverLocation={
+              activeLoc
                 ? {
-                    lat: trip.destinationHospital.lat,
-                    lng: trip.destinationHospital.lng,
-                    name: trip.destinationHospital.name,
+                    ...activeLoc,
+                    vehicleNumber: trip.vehicleNumber || 'DHA-4421',
+                    driverName: 'Tanvir Ahmed',
+                    type: trip.ambulanceType || 'Advanced',
                   }
                 : null
             }
-            hospitals={allMapHospitals}
+            hospitalLocation={
+              trip.destinationHospital
+                ? {
+                    id: trip.destinationHospital.id,
+                    lat: trip.destinationHospital.lat,
+                    lng: trip.destinationHospital.lng,
+                    name: trip.destinationHospital.name,
+                    shortName: trip.destinationHospital.shortName || trip.destinationHospital.name,
+                    hotline: trip.destinationHospital.hotline || '',
+                  }
+                : null
+            }
+            hospitals={allMapHospitals.slice(0, 6)}
             onHospitalClick={(h) => {
+              const hospObj = {
+                id: h.id,
+                name: h.name,
+                shortName: h.shortName || h.name,
+                lat: h.lat,
+                lng: h.lng,
+                hotline: h.hotline || '',
+                area: h.area || '',
+              };
               setTrip((prev) => ({
                 ...prev,
                 destination: h.name,
-                destinationHospital: { name: h.name, lat: h.lat, lng: h.lng, hotline: h.hotline || '' },
+                destinationHospital: hospObj,
               }));
+              updateDestinationHospital(tripIdParam, hospObj);
             }}
             phaseKey={trip.status}
             onLocationSelect={handleMapClick}

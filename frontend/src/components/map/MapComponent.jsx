@@ -18,8 +18,10 @@ const MapView = dynamic(() => import('./MapView'), {
 export default function MapComponent({
   pickupLat,
   pickupLng,
+  pickupLabel = 'Patient Pickup Point',
   driverLat,
   driverLng,
+  driverMeta = null,
   hospitalLocation = null,
   hospitals = [],
   onHospitalClick = null,
@@ -34,12 +36,19 @@ export default function MapComponent({
   // Only create locations when coordinates are valid non-null numbers
   const userLocation =
     pickupLat != null && pickupLng != null && !isNaN(Number(pickupLat)) && !isNaN(Number(pickupLng))
-      ? { lat: Number(pickupLat), lng: Number(pickupLng), label: 'Patient Pickup Point' }
+      ? { lat: Number(pickupLat), lng: Number(pickupLng), label: pickupLabel }
       : null;
 
   const driverLocation =
     driverLat != null && driverLng != null && !isNaN(Number(driverLat)) && !isNaN(Number(driverLng))
-      ? { lat: Number(driverLat), lng: Number(driverLng) }
+      ? {
+          lat: Number(driverLat),
+          lng: Number(driverLng),
+          vehicleNumber: driverMeta?.vehicleNumber || 'DHA-4421',
+          driverName: driverMeta?.driverName || 'Assigned Driver',
+          type: driverMeta?.type || 'Advanced',
+          speed: driverMeta?.speed ?? 38,
+        }
       : null;
 
   // Smart camera initial center:
@@ -82,7 +91,7 @@ export default function MapComponent({
       route={route}
       phaseKey={phaseKey}
       height={height}
-      zoom={14}
+      zoom={15}
     />
   );
 }

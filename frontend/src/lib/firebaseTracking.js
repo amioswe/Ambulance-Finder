@@ -293,6 +293,7 @@ export async function updateDestinationHospital(bookingId, hospital) {
       await set(ref(rtdb, 'live_tracking/destination'), payload);
       if (bookingId && bookingId !== 'active_trip') {
         await update(ref(rtdb, `live_tracking/${bookingId}/destination`), payload);
+        await update(ref(rtdb, `requests/${bookingId}/destination`), payload);
       }
     } catch (e) {
       console.warn('updateDestinationHospital error:', e.message);
@@ -516,10 +517,15 @@ export async function acceptAmbulanceRequest(requestId, driverInfo = {}) {
   };
 
   const initialDriverLocation = {
+    requestId: reqId,
+    bookingId: reqId,
     lat: driverDetails.lat,
     lng: driverDetails.lng,
     speed: 38,
     heading: 0,
+    status: 'Accepted',
+    driverName: driverDetails.name,
+    vehicleNumber: driverDetails.vehicleNumber,
     timestamp: Date.now(),
   };
 
@@ -529,6 +535,7 @@ export async function acceptAmbulanceRequest(requestId, driverInfo = {}) {
       localChannel.postMessage({
         type: 'request_accepted',
         requestId: reqId,
+        status: 'Accepted',
         driverId: driverUid,
         driverDetails,
       });
@@ -550,7 +557,7 @@ export async function acceptAmbulanceRequest(requestId, driverInfo = {}) {
           return {
             ...(currentData || {}),
             requestId: reqId,
-            status: 'accepted',
+            status: 'Accepted',
             driverId: driverUid,
             driverDetails,
             acceptedAt: Date.now(),
@@ -564,9 +571,11 @@ export async function acceptAmbulanceRequest(requestId, driverInfo = {}) {
       // Initialize locations/{requestId}/driver
       await set(ref(rtdb, `locations/${reqId}/driver`), initialDriverLocation);
 
-      // Also update legacy live_tracking nodes
+      // Also update legacy live_tracking nodes with matching requestId
       await update(ref(rtdb, 'live_tracking/active_trip'), {
-        status: 'accepted',
+        requestId: reqId,
+        bookingId: reqId,
+        status: 'Accepted',
         driverId: driverUid,
         driverName: driverDetails.name,
         vehicleNumber: driverDetails.vehicleNumber,
@@ -582,6 +591,41 @@ export async function acceptAmbulanceRequest(requestId, driverInfo = {}) {
   }
 
   return { success: true, requestId: reqId, driverId: driverUid, driverDetails };
+}
+
+/**
+ * Update request status atomically across Firebase requests/{requestId} & BroadcastChannel
+ */
+export async function updateRequestStatus(requestId, status, extra = {}) {
+  const reqId = String(requestId || 'active_trip');
+  const payload = {
+    requestId: reqId,
+    status,
+    ...extra,
+    updatedAt: Date.now(),
+  };
+
+  if (localChannel) {
+    try {
+      localChannel.postMessage({ type: 'request_status', ...payload });
+    } catch {}
+  }
+
+  if (rtdb) {
+    try {
+      await update(ref(rtdb, `requests/${reqId}`), payload);
+      await update(ref(rtdb, 'live_tracking/active_trip'), {
+        requestId: reqId,
+        bookingId: reqId,
+        status,
+        updatedAt: Date.now(),
+      });
+    } catch (err) {
+      console.warn('updateRequestStatus error:', err.message);
+    }
+  }
+
+  return { success: true, ...payload };
 }
 
 /**
@@ -611,11 +655,13 @@ export function subscribeToRequest(requestId, onRequestUpdate) {
       });
       cleanups.push(() => off(reqRef));
 
-      // Also listen to legacy live_tracking/active_trip
+      // Only apply legacy live_tracking/active_trip if IDs match (prevents old trip overwrite)
       const legacyRef = ref(rtdb, 'live_tracking/active_trip');
       onValue(legacyRef, (snapshot) => {
         const val = snapshot.val();
-        if (val) onRequestUpdate(val);
+        if (val && (reqId === 'active_trip' || val.requestId === reqId || val.bookingId === reqId)) {
+          onRequestUpdate(val);
+        }
       });
       cleanups.push(() => off(legacyRef));
     } catch (err) {}
@@ -638,6 +684,7 @@ export async function updateUserLiveLocation(requestId, { lat, lng }) {
   if (isNaN(numLat) || isNaN(numLng)) return;
 
   const payload = {
+    requestId: reqId,
     lat: numLat,
     lng: numLng,
     timestamp: Date.now(),
@@ -667,18 +714,22 @@ export async function updateUserLiveLocation(requestId, { lat, lng }) {
 /**
  * 5. Driver app: writes to locations/{requestId}/driver
  */
-export async function updateDriverLiveLocation(requestId, { lat, lng, speed, heading, status }) {
+export async function updateDriverLiveLocation(requestId, { lat, lng, speed, heading, status, driverName, vehicleNumber }) {
   const reqId = String(requestId || 'active_trip');
   const numLat = Number(lat);
   const numLng = Number(lng);
   if (isNaN(numLat) || isNaN(numLng)) return;
 
   const payload = {
+    requestId: reqId,
+    bookingId: reqId,
     lat: numLat,
     lng: numLng,
     speed: Number(speed) || 0,
     heading: Number(heading) || 0,
     status: status || 'En Route',
+    ...(driverName ? { driverName } : {}),
+    ...(vehicleNumber ? { vehicleNumber } : {}),
     timestamp: Date.now(),
   };
 
@@ -693,6 +744,8 @@ export async function updateDriverLiveLocation(requestId, { lat, lng, speed, hea
       await set(ref(rtdb, `locations/${reqId}/driver`), payload);
       await set(ref(rtdb, 'live_tracking/driver'), payload);
       await update(ref(rtdb, 'live_tracking/active_trip'), {
+        requestId: reqId,
+        bookingId: reqId,
         lat: numLat,
         lng: numLng,
         speed: payload.speed,
@@ -733,11 +786,16 @@ export function subscribeToDriverLiveLocation(requestId, onDriverUpdate) {
       });
       cleanups.push(() => off(driverRef));
 
-      // Fallback to legacy path
+      // Fallback to legacy path ONLY if matching requestId (prevents stale coordinates from previous trips!)
       const legacyDriverRef = ref(rtdb, 'live_tracking/driver');
       onValue(legacyDriverRef, (snap) => {
         const val = snap.val();
-        if (val && typeof val.lat === 'number' && typeof val.lng === 'number') {
+        if (
+          val &&
+          typeof val.lat === 'number' &&
+          typeof val.lng === 'number' &&
+          (reqId === 'active_trip' || val.requestId === reqId || val.bookingId === reqId)
+        ) {
           onDriverUpdate(val);
         }
       });
