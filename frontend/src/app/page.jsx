@@ -40,6 +40,7 @@ const AMBULANCE_FLEET = [
     category: 'Non-Critical & Minor Trauma',
     eta: '3 - 5 Mins',
     baseFare: 'BDT 1,000',
+    sosFare: 'BDT 1,300',
     color: 'from-blue-500 to-cyan-500',
     tagColor: 'bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-950/40 dark:text-blue-300 dark:border-blue-800',
     description: 'Specialized for stable patients, non-emergency transfers, post-surgery discharges, and orthopedic limb immobilization.',
@@ -51,6 +52,7 @@ const AMBULANCE_FLEET = [
     category: 'Cardiac & Severe Respiratory',
     eta: '4 - 6 Mins',
     baseFare: 'BDT 1,800',
+    sosFare: 'BDT 2,300',
     color: 'from-rose-500 to-amber-500',
     tagColor: 'bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/40 dark:text-rose-300 dark:border-rose-800',
     description: 'Equipped with cardiac defibrillation, IV infusion lines, airway management, and trained paramedics for critical emergencies.',
@@ -62,6 +64,7 @@ const AMBULANCE_FLEET = [
     category: 'Ventilator & Unstable ICU',
     eta: '5 - 8 Mins',
     baseFare: 'BDT 3,000',
+    sosFare: 'BDT 3,800',
     color: 'from-purple-500 to-rose-500',
     tagColor: 'bg-purple-50 text-purple-700 border-purple-200 dark:bg-purple-950/40 dark:text-purple-300 dark:border-purple-800',
     description: 'Hospital Intensive Care Unit on wheels designed for intubated, comatose, or multi-organ failure critical transfers.',
@@ -73,6 +76,7 @@ const AMBULANCE_FLEET = [
     category: 'Dignified Long-Distance',
     eta: '10 - 15 Mins',
     baseFare: 'BDT 3,500',
+    sosFare: 'BDT 4,000',
     color: 'from-slate-600 to-slate-800',
     tagColor: 'bg-slate-100 text-slate-700 border-slate-300 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700',
     description: 'Temperature-controlled mortuary transport preserved between -5°C to -15°C for inter-district respectful journeys.',
@@ -581,8 +585,11 @@ export default function LandingPage() {
 
               <div className="mt-6 pt-4 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between">
                 <div>
-                  <p className="text-[10px] uppercase font-bold text-slate-400">Base Fare</p>
-                  <p className="text-base font-black text-slate-950 dark:text-white">{fleet.baseFare}</p>
+                  <p className="text-[10px] uppercase font-bold text-slate-400">General Base Fare</p>
+                  <p className="text-base font-black text-slate-950 dark:text-white leading-tight">{fleet.baseFare}</p>
+                  <p className="text-[10px] font-bold text-rose-600 dark:text-rose-400 mt-0.5">
+                    🚨 SOS Urgent: {fleet.sosFare}
+                  </p>
                 </div>
                 <Link
                   href={`/request?ambulanceType=${

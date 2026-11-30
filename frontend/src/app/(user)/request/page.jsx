@@ -11,7 +11,7 @@ import Input from '@/components/ui/Input';
 import Select from '@/components/ui/Select';
 import Textarea from '@/components/ui/Textarea';
 import Button from '@/components/ui/Button';
-import AmbulanceTypeSelector, { getEstimatedFare, normalizeAmbulanceType } from '@/components/ambulance/AmbulanceTypeSelector';
+import AmbulanceTypeSelector, { getEstimatedFare, getFareBreakdown, normalizeAmbulanceType } from '@/components/ambulance/AmbulanceTypeSelector';
 import { bookingAPI } from '@/lib/api';
 import { useGeolocation } from '@/hooks/useGeolocation';
 import { updatePatientLocation, createAmbulanceRequest } from '@/lib/firebaseTracking';
@@ -103,10 +103,11 @@ export default function RequestPage() {
     };
   }, [nearbyAmbulances]);
 
-  const estimatedFare = useMemo(
-    () => getEstimatedFare(form.ambulanceType, requestMode),
+  const fareBreakdown = useMemo(
+    () => getFareBreakdown(form.ambulanceType, requestMode),
     [form.ambulanceType, requestMode]
   );
+  const estimatedFare = fareBreakdown.totalFare;
 
   const [showMapPicker, setShowMapPicker] = useState(false);
   const [showAreaDropdown, setShowAreaDropdown] = useState(false);
@@ -1214,8 +1215,29 @@ export default function RequestPage() {
                   </div>
                 </div>
 
-                {/* Total Fare & CTA */}
+                {/* Total Fare & Itemized Breakdown + CTA */}
                 <div className="p-4 space-y-3 bg-white dark:bg-slate-900">
+                  {/* Transparent Itemized Breakdown (Base Fare vs Emergency SOS Priority) */}
+                  <div className="space-y-1.5 pb-2.5 border-b border-slate-100 dark:border-slate-800 text-xs">
+                    <div className="flex items-center justify-between text-slate-600 dark:text-slate-400">
+                      <span>Base Unit Fare ({form.ambulanceType}):</span>
+                      <span className="font-bold text-slate-800 dark:text-slate-200">
+                        BDT {fareBreakdown.baseFare.toLocaleString()}
+                      </span>
+                    </div>
+                    {requestMode === 'emergency' ? (
+                      <div className="flex items-center justify-between text-rose-600 dark:text-rose-400">
+                        <span className="font-semibold">🚨 Emergency SOS Priority Fee:</span>
+                        <span className="font-extrabold">+BDT {fareBreakdown.surcharge.toLocaleString()}</span>
+                      </div>
+                    ) : (
+                      <div className="flex items-center justify-between text-emerald-600 dark:text-emerald-400">
+                        <span className="font-semibold">🏥 Standard Base Rate (No SOS Fee):</span>
+                        <span className="font-extrabold">Save BDT {fareBreakdown.savings.toLocaleString()}</span>
+                      </div>
+                    )}
+                  </div>
+
                   <div className="flex items-baseline justify-between">
                     <div>
                       <span className="text-xs font-bold text-slate-500 uppercase tracking-wider block">Estimated Total Fare</span>
