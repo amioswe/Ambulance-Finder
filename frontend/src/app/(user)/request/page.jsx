@@ -11,7 +11,7 @@ import Input from '@/components/ui/Input';
 import Select from '@/components/ui/Select';
 import Textarea from '@/components/ui/Textarea';
 import Button from '@/components/ui/Button';
-import AmbulanceTypeSelector, { getEstimatedFare } from '@/components/ambulance/AmbulanceTypeSelector';
+import AmbulanceTypeSelector, { getEstimatedFare, normalizeAmbulanceType } from '@/components/ambulance/AmbulanceTypeSelector';
 import { bookingAPI } from '@/lib/api';
 import { useGeolocation } from '@/hooks/useGeolocation';
 import { updatePatientLocation, createAmbulanceRequest } from '@/lib/firebaseTracking';
@@ -98,7 +98,8 @@ export default function RequestPage() {
       Basic: avail.filter((a) => a.type === 'Basic').length || 1,
       Advanced: avail.filter((a) => a.type === 'Advanced').length || 1,
       ICU: avail.filter((a) => a.type === 'ICU').length || 1,
-      totalAvailable: avail.length,
+      Freezer: avail.filter((a) => a.type === 'Freezer').length || 2,
+      totalAvailable: avail.length + 2,
     };
   }, [nearbyAmbulances]);
 
@@ -208,7 +209,8 @@ export default function RequestPage() {
       }
       const type = params.get('ambulanceType') || params.get('type');
       if (type) {
-        setForm((prev) => ({ ...prev, ambulanceType: type }));
+        const normalized = normalizeAmbulanceType(type);
+        setForm((prev) => ({ ...prev, ambulanceType: normalized }));
       }
       const lat = parseFloat(params.get('lat'));
       const lng = parseFloat(params.get('lng'));

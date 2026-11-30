@@ -585,7 +585,15 @@ export default function LandingPage() {
                   <p className="text-base font-black text-slate-950 dark:text-white">{fleet.baseFare}</p>
                 </div>
                 <Link
-                  href="/request"
+                  href={`/request?ambulanceType=${
+                    fleet.id === 'basic'
+                      ? 'Basic'
+                      : fleet.id === 'advanced'
+                      ? 'Advanced'
+                      : fleet.id === 'icu'
+                      ? 'ICU'
+                      : 'Freezer'
+                  }`}
                   className="bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold px-3.5 py-2 rounded-xl shadow transition-all"
                 >
                   Book Unit →
