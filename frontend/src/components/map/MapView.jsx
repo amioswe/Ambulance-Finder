@@ -493,7 +493,7 @@ function MapCenterController({ center, hasActiveRoute }) {
     lastCenterRef.current = key;
 
     try {
-      map.flyTo(center, Math.max(map.getZoom(), 14), { animate: true, duration: 0.6 });
+      map.flyTo(center, 14, { animate: true, duration: 0.65 });
     } catch {
       map.setView(center, 14);
     }
@@ -509,7 +509,7 @@ function MapControls({ driverLocation, userLocation, route, tileStyle, onTileCha
   const handleCenterUser = () => {
     if (followDriver) onToggleFollow?.(false);
     if (userLocation?.lat && userLocation?.lng) {
-      map.flyTo([userLocation.lat, userLocation.lng], 16, { animate: true, duration: 0.7 });
+      map.flyTo([userLocation.lat, userLocation.lng], 14, { animate: true, duration: 0.7 });
     }
   };
 

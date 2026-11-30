@@ -2,10 +2,10 @@
 // src/app/(user)/home/page.jsx
 // Theme-Aware Live Map & Ambulance Finder with Real-time GPS & Firebase Streaming
 
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
-import { Search, MapPin, Filter, ChevronUp, ChevronDown, Radio, Navigation, RefreshCw } from 'lucide-react';
+import { Search, MapPin, Filter, ChevronUp, ChevronDown, Radio, Navigation, RefreshCw, X, Loader2 } from 'lucide-react';
 import Navbar from '@/components/layout/Navbar';
 import BottomNav from '@/components/layout/BottomNav';
 import AmbulanceCard from '@/components/ambulance/AmbulanceCard';
@@ -51,15 +51,22 @@ export default function HomePage() {
   const [liveDriverPos, setLiveDriverPos] = useState(null);
   const [showAreaPicker, setShowAreaPicker] = useState(false);
   const [locationSuccessMsg, setLocationSuccessMsg] = useState('');
+  const [lowAccuracyWarning, setLowAccuracyWarning] = useState('');
+  const [placeSuggestions, setPlaceSuggestions] = useState([]);
+  const [searchingPlaces, setSearchingPlaces] = useState(false);
+  const searchDebounceRef = useRef(null);
 
-  // Preset landmarks in Bangladesh
+  // Expanded accurate presets across Dhaka & Ashulia
   const PRESET_AREAS = [
+    { name: 'Khilkhet / Nikunja 2, Dhaka', lat: 23.8282, lng: 90.4163, icon: '✈️' },
     { name: 'Daffodil Smart City (Ashulia)', lat: 23.8768, lng: 90.3204, icon: '🎓' },
-    { name: 'Dhanmondi, Dhaka', lat: 23.7461, lng: 90.3742, icon: '🏥' },
-    { name: 'Gulshan 2, Dhaka', lat: 23.7925, lng: 90.4078, icon: '🏢' },
+    { name: 'Dhanmondi 27, Dhaka', lat: 23.7461, lng: 90.3742, icon: '🏥' },
+    { name: 'Gulshan 2 Circle, Dhaka', lat: 23.7925, lng: 90.4078, icon: '🏢' },
     { name: 'Uttara Sector 7, Dhaka', lat: 23.8759, lng: 90.3795, icon: '🚆' },
     { name: 'Mirpur 10 Circle, Dhaka', lat: 23.8069, lng: 90.3687, icon: '🏙️' },
-    { name: 'Dhaka Central (DMCH)', lat: 23.7258, lng: 90.3975, icon: '🏛️' },
+    { name: 'Bashundhara R/A, Dhaka', lat: 23.8151, lng: 90.4255, icon: '🏘️' },
+    { name: 'Banani Road 11, Dhaka', lat: 23.7937, lng: 90.4066, icon: '📍' },
+    { name: 'Shahbagh / DMCH, Dhaka', lat: 23.7258, lng: 90.3975, icon: '🏛️' },
   ];
 
   // Fetch from API with graceful fallback to synthesized local fleet
@@ -101,10 +108,11 @@ export default function HomePage() {
             estimatedTime: item.estimatedTime || Math.max(3, Math.round((item.distance || 1) * 3.2)),
             hospital: item.hospital || 'Nearby Hospital ER',
           };
-        }).filter((a) => a.distance <= 15);
-        if (formatted.length >= 3) {
+        }).filter((a) => a.distance <= 4);
+        if (formatted.length >= 4) {
           setAmbulances(formatted);
         } else {
+          // Always ensure dense nearby fleet right around user's active pin (0.4–1.6 km)
           setAmbulances(generateNearbyAmbulances(location.lat, location.lng, location.label));
         }
       } else {
@@ -204,35 +212,118 @@ export default function HomePage() {
   };
 
   const handleMapClick = async (coords) => {
+    setLowAccuracyWarning('');
     const loc = await setManualLocation(coords);
     if (loc) {
       setMapCenter([coords.lat, coords.lng]);
       setAmbulances(generateNearbyAmbulances(coords.lat, coords.lng, loc.label));
       setHospitals(getNearbyHospitals(coords.lat, coords.lng, loc.label));
-      setLocationSuccessMsg(`📍 Location pinned: ${loc.label || 'Selected on Map'}`);
+      setLocationSuccessMsg(`📍 Exact Location Pinned: ${loc.label || 'Selected on Map'}`);
       setTimeout(() => setLocationSuccessMsg(''), 4000);
     }
   };
 
   const handleLocateMe = async () => {
+    setLowAccuracyWarning('');
     const loc = await getLocation({ forceFresh: true });
     if (loc && typeof loc.lat === 'number' && typeof loc.lng === 'number') {
       setMapCenter([loc.lat, loc.lng]);
       setAmbulances(generateNearbyAmbulances(loc.lat, loc.lng, loc.label));
       setHospitals(getNearbyHospitals(loc.lat, loc.lng, loc.label));
-      setLocationSuccessMsg(`📍 Live GPS detected: ${loc.label || 'Your Location'}`);
-      setTimeout(() => setLocationSuccessMsg(''), 4000);
+
+      // Detect approximate Windows desktop Wi-Fi/ISP geolocation (> 500m radius) and guide user cleanly
+      if (typeof loc.accuracy === 'number' && loc.accuracy > 500) {
+        const kmRadius = (loc.accuracy / 1000).toFixed(1);
+        setLowAccuracyWarning(
+          `Desktop Wi-Fi/ISP location is approximate (±${kmRadius} km). Type your street above, pick from Areas, or tap your exact spot on the map!`
+        );
+      } else {
+        setLocationSuccessMsg(
+          `🟢 Exact Live GPS detected${loc.accuracy ? ` (±${Math.round(loc.accuracy)}m)` : ''}: ${loc.label || 'Your Location'}`
+        );
+        setTimeout(() => setLocationSuccessMsg(''), 4000);
+      }
     }
   };
 
   const handleSelectPresetArea = async (area) => {
+    setLowAccuracyWarning('');
+    setPlaceSuggestions([]);
+    setSearchQuery('');
     const loc = await setManualLocation({ lat: area.lat, lng: area.lng }, area.name);
     if (loc) {
       setMapCenter([area.lat, area.lng]);
       setShowAreaPicker(false);
       setAmbulances(generateNearbyAmbulances(area.lat, area.lng, area.name));
       setHospitals(getNearbyHospitals(area.lat, area.lng, area.name));
-      setLocationSuccessMsg(`📍 Selected Area: ${area.name}`);
+      setLocationSuccessMsg(`📍 Accurate Area Set: ${area.name}`);
+      setTimeout(() => setLocationSuccessMsg(''), 4000);
+    }
+  };
+
+  // Real-time place/street search across Bangladesh via OpenStreetMap Nominatim + Presets
+  const handleSearchInputChange = (val) => {
+    setSearchQuery(val);
+    if (searchDebounceRef.current) clearTimeout(searchDebounceRef.current);
+
+    const trimmed = val.trim();
+    if (trimmed.length < 2) {
+      setPlaceSuggestions([]);
+      setSearchingPlaces(false);
+      return;
+    }
+
+    // Instant local preset matches first
+    const localMatches = PRESET_AREAS.filter((a) =>
+      a.name.toLowerCase().includes(trimmed.toLowerCase())
+    ).map((a) => ({
+      name: a.name,
+      lat: a.lat,
+      lng: a.lng,
+      isPreset: true,
+      icon: a.icon,
+    }));
+    setPlaceSuggestions(localMatches);
+
+    // Debounced OpenStreetMap street/area autocomplete in Bangladesh
+    if (trimmed.length >= 3) {
+      setSearchingPlaces(true);
+      searchDebounceRef.current = setTimeout(async () => {
+        try {
+          const res = await fetch(
+            `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(trimmed)}&countrycodes=bd&limit=5&accept-language=en`,
+            { headers: { 'User-Agent': 'AmbulanceFinderApp/1.0' } }
+          );
+          if (res.ok) {
+            const data = await res.json();
+            const osmMatches = (Array.isArray(data) ? data : []).map((item) => ({
+              name: item.display_name.split(',').slice(0, 3).join(', '),
+              fullName: item.display_name,
+              lat: parseFloat(item.lat),
+              lng: parseFloat(item.lon),
+              isPreset: false,
+            }));
+            setPlaceSuggestions([...localMatches, ...osmMatches].slice(0, 6));
+          }
+        } catch {
+        } finally {
+          setSearchingPlaces(false);
+        }
+      }, 350);
+    }
+  };
+
+  const handleSelectPlaceSuggestion = async (place) => {
+    setPlaceSuggestions([]);
+    setSearchQuery('');
+    setLowAccuracyWarning('');
+    setShowAreaPicker(false);
+    const loc = await setManualLocation({ lat: place.lat, lng: place.lng }, place.name);
+    if (loc) {
+      setMapCenter([place.lat, place.lng]);
+      setAmbulances(generateNearbyAmbulances(place.lat, place.lng, place.name));
+      setHospitals(getNearbyHospitals(place.lat, place.lng, place.name));
+      setLocationSuccessMsg(`📍 Pin Set to: ${place.name}`);
       setTimeout(() => setLocationSuccessMsg(''), 4000);
     }
   };
@@ -248,9 +339,10 @@ export default function HomePage() {
         <div className="absolute inset-0 z-0">
           <MapView
             center={mapCenter}
+            zoom={14}
             userLocation={location}
-            ambulances={filteredAmbulances}
-            hospitals={hospitals}
+            ambulances={filteredAmbulances.slice(0, 6)}
+            hospitals={hospitals.slice(0, 6)}
             driverLocation={isLiveDriverNearby && liveDriverPos ? { lat: liveDriverPos.lat, lng: liveDriverPos.lng, speed: liveDriverPos.speed } : null}
             onAmbulanceClick={setSelectedAmbulance}
             onHospitalClick={(h) => {
@@ -268,7 +360,7 @@ export default function HomePage() {
           className="absolute top-4 left-4 right-4 z-30 pointer-events-none flex flex-col gap-2 max-w-xl mx-auto"
           style={{ zIndex: 1000 }}
         >
-          {/* Top Bar: Search Input + Status Pill */}
+          {/* Top Bar: Place / Street / Ambulance Search + Status Pill */}
           <div className="flex items-center gap-2 pointer-events-auto">
             <div className="relative flex-1">
               <Search
@@ -278,10 +370,10 @@ export default function HomePage() {
               />
               <input
                 type="text"
-                placeholder="Search ambulance, driver, or type..."
+                placeholder="Search your exact area, road (e.g. Khilkhet, Uttara) or ambulance..."
                 value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-full pl-10 pr-4 py-2.5 rounded-2xl text-xs sm:text-sm font-medium transition-all shadow-lg focus:outline-none focus:ring-2 focus:ring-primary-500"
+                onChange={(e) => handleSearchInputChange(e.target.value)}
+                className="w-full pl-10 pr-9 py-2.5 rounded-2xl text-xs sm:text-sm font-medium transition-all shadow-lg focus:outline-none focus:ring-2 focus:ring-primary-500"
                 style={{
                   background: 'var(--surface)',
                   color: 'var(--on-surface)',
@@ -289,6 +381,40 @@ export default function HomePage() {
                   backdropFilter: 'blur(12px)',
                 }}
               />
+              {searchingPlaces ? (
+                <Loader2 size={14} className="absolute right-3 top-1/2 -translate-y-1/2 animate-spin text-blue-500" />
+              ) : searchQuery ? (
+                <button
+                  type="button"
+                  onClick={() => { setSearchQuery(''); setPlaceSuggestions([]); }}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700"
+                >
+                  <X size={14} />
+                </button>
+              ) : null}
+
+              {/* Real-Time Place Autocomplete Suggestions */}
+              {placeSuggestions.length > 0 && (
+                <div className="absolute left-0 right-0 top-full mt-1.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-2xl shadow-2xl overflow-hidden divide-y divide-slate-100 dark:divide-slate-800 z-50 max-h-60 overflow-y-auto">
+                  {placeSuggestions.map((place, idx) => (
+                    <button
+                      key={idx}
+                      type="button"
+                      onClick={() => handleSelectPlaceSuggestion(place)}
+                      className="w-full px-3.5 py-2.5 text-left hover:bg-blue-50 dark:hover:bg-slate-800 flex items-center gap-2.5 text-xs transition-colors cursor-pointer"
+                    >
+                      <span className="shrink-0 text-blue-600">{place.icon || '📍'}</span>
+                      <div className="min-w-0 flex-1">
+                        <p className="font-bold text-slate-900 dark:text-white truncate">{place.name}</p>
+                        {place.fullName && (
+                          <p className="text-[10px] text-slate-400 truncate">{place.fullName}</p>
+                        )}
+                      </div>
+                      <span className="text-[10px] font-bold text-blue-600 shrink-0">Pin ➔</span>
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
 
             <div
@@ -378,6 +504,29 @@ export default function HomePage() {
           {locationSuccessMsg && (
             <div className="px-3.5 py-2 rounded-xl text-xs font-semibold bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300 pointer-events-auto shadow-md animate-fade-in">
               {locationSuccessMsg}
+            </div>
+          )}
+
+          {/* Low-Accuracy Desktop ISP GPS Guidance Banner */}
+          {lowAccuracyWarning && (
+            <div className="px-3.5 py-2.5 rounded-xl text-[11px] font-semibold bg-amber-50 dark:bg-amber-950/70 border border-amber-300 dark:border-amber-800 text-amber-900 dark:text-amber-200 pointer-events-auto shadow-md flex items-center justify-between gap-2">
+              <span>⚠️ {lowAccuracyWarning}</span>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => { setShowAreaPicker(true); setLowAccuracyWarning(''); }}
+                  className="px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-bold text-[10.5px] cursor-pointer"
+                >
+                  Pick Area
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setLowAccuracyWarning('')}
+                  className="text-amber-700 hover:text-amber-950 font-bold px-1 cursor-pointer"
+                >
+                  ✕
+                </button>
+              </div>
             </div>
           )}
 
