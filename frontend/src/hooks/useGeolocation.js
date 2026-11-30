@@ -66,6 +66,18 @@ export function useGeolocation() {
       if (res.ok) {
         const data = await res.json();
         if (data && typeof data.latitude === 'number' && typeof data.longitude === 'number') {
+          // Guard against foreign ISP routing (e.g. Northeast India / Singapore gateways)
+          const inBangladesh =
+            data.latitude >= 20.5 &&
+            data.latitude <= 26.7 &&
+            data.longitude >= 88.0 &&
+            data.longitude <= 92.6 &&
+            (!data.countryCode || data.countryCode === 'BD');
+
+          if (!inBangladesh) {
+            return DEFAULT_FALLBACK;
+          }
+
           const detectedLoc = {
             lat: data.latitude,
             lng: data.longitude,

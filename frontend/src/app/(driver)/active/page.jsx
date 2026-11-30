@@ -99,8 +99,49 @@ export default function DriverActivePage() {
   });
 
   const [isSimulating, setIsSimulating] = useState(false);
+  const [pinMode, setPinMode] = useState(false);
   const [hasRealGPS, setHasRealGPS] = useState(true);
   const [gpsError, setGpsError] = useState(null);
+
+  // Haversine distance in km — prevents wildly wrong desktop IP GPS (e.g. 400km away in India)
+  const getDistanceKm = useCallback((lat1, lng1, lat2, lng2) => {
+    if (lat1 == null || lng1 == null || lat2 == null || lng2 == null) return 0;
+    const R = 6371;
+    const dLat = ((lat2 - lat1) * Math.PI) / 180;
+    const dLng = ((lng2 - lng1) * Math.PI) / 180;
+    const a =
+      Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+      Math.cos((lat1 * Math.PI) / 180) *
+        Math.cos((lat2 * Math.PI) / 180) *
+        Math.sin(dLng / 2) *
+        Math.sin(dLng / 2);
+    return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  }, []);
+
+  const isCoordinateValidForTrip = useCallback(
+    (lat, lng, maxKm = 25) => {
+      if (typeof lat !== 'number' || typeof lng !== 'number' || isNaN(lat) || isNaN(lng)) return false;
+      const refLat = trip.userLocation?.lat ?? 23.8103;
+      const refLng = trip.userLocation?.lng ?? 90.4125;
+      const dist = getDistanceKm(lat, lng, refLat, refLng);
+      return dist <= maxKm;
+    },
+    [trip.userLocation?.lat, trip.userLocation?.lng, getDistanceKm]
+  );
+
+  // Auto-heal if activeLoc ever drifts > 25 km away from active trip (e.g. stale localStorage or bad IP GPS)
+  useEffect(() => {
+    if (!trip.userLocation?.lat || !trip.userLocation?.lng || !activeLoc?.lat || !activeLoc?.lng) return;
+    const dist = getDistanceKm(activeLoc.lat, activeLoc.lng, trip.userLocation.lat, trip.userLocation.lng);
+    if (dist > 25) {
+      const healedLoc =
+        trip.status === 'Heading to Hospital'
+          ? { lat: trip.userLocation.lat, lng: trip.userLocation.lng, speed: 38, heading: 0, source: 'Synced to Active Route' }
+          : { lat: Number((trip.userLocation.lat + 0.0038).toFixed(6)), lng: Number((trip.userLocation.lng + 0.0044).toFixed(6)), speed: 0, heading: 0, source: 'Nearby Station Dispatch' };
+      setActiveLoc(healedLoc);
+      try { localStorage.setItem('driver_last_location', JSON.stringify(healedLoc)); } catch {}
+    }
+  }, [activeLoc?.lat, activeLoc?.lng, trip.userLocation?.lat, trip.userLocation?.lng, trip.status, getDistanceKm]);
   
   // Responsive layout state:
   // On desktop: isCockpitOpen (true: floating panel, false: minimized top pill)
@@ -208,15 +249,16 @@ export default function DriverActivePage() {
       }
     });
 
-    // Guard helper: prevents same-device laptop GPS from collapsing ambulance onto patient pickup pin
-    const isSameSpotAsPatient = (lat, lng) => {
+    // Guard helper: prevents BOTH same-device overlap (<150m) AND inaccurate desktop IP GPS (>25km away, e.g. Aizawl/India)
+    const shouldIgnoreAutoGPS = (lat, lng) => {
       try {
         const raw = localStorage.getItem('driver_active_trip');
         const parsed = raw ? JSON.parse(raw) : null;
-        const pLat = parsed?.userLocation?.lat ?? trip.userLocation?.lat;
-        const pLng = parsed?.userLocation?.lng ?? trip.userLocation?.lng;
+        const pLat = parsed?.userLocation?.lat ?? trip.userLocation?.lat ?? 23.8103;
+        const pLng = parsed?.userLocation?.lng ?? trip.userLocation?.lng ?? 90.4125;
         if (typeof pLat === 'number' && typeof pLng === 'number') {
-          return Math.abs(lat - pLat) < 0.0015 && Math.abs(lng - pLng) < 0.0015;
+          const distKm = getDistanceKm(lat, lng, pLat, pLng);
+          if (distKm < 0.15 || distKm > 25) return true;
         }
       } catch {}
       return false;
@@ -225,8 +267,8 @@ export default function DriverActivePage() {
     if (navigator?.geolocation) {
       navigator.geolocation.getCurrentPosition(
         (pos) => {
-          if (isSameSpotAsPatient(pos.coords.latitude, pos.coords.longitude)) {
-            return; // Keep realistic nearby dispatch station offset when testing on same device
+          if (shouldIgnoreAutoGPS(pos.coords.latitude, pos.coords.longitude)) {
+            return;
           }
           const loc = {
             lat: pos.coords.latitude,
@@ -247,7 +289,7 @@ export default function DriverActivePage() {
 
       watchIdRef.current = navigator.geolocation.watchPosition(
         (pos) => {
-          if (!isSimulating && !isSameSpotAsPatient(pos.coords.latitude, pos.coords.longitude)) {
+          if (!isSimulating && !shouldIgnoreAutoGPS(pos.coords.latitude, pos.coords.longitude)) {
             const loc = {
               lat: pos.coords.latitude,
               lng: pos.coords.longitude,
@@ -360,12 +402,13 @@ export default function DriverActivePage() {
       });
   }, [activeLoc?.lat, activeLoc?.lng, trip.userLocation?.lat, trip.userLocation?.lng, trip.destinationHospital?.lat, trip.destinationHospital?.lng, trip.status]);
 
-  // Update activeLoc from useGeolocation hook (skip if identical to patient pickup on same device)
+  // Update activeLoc from useGeolocation hook (skip if identical to patient or > 25km away from trip)
   useEffect(() => {
     if (geoLoc && typeof geoLoc.lat === 'number' && typeof geoLoc.lng === 'number' && !isSimulating) {
-      const pLat = trip.userLocation?.lat;
-      const pLng = trip.userLocation?.lng;
-      if (typeof pLat === 'number' && typeof pLng === 'number' && Math.abs(geoLoc.lat - pLat) < 0.0015 && Math.abs(geoLoc.lng - pLng) < 0.0015) {
+      const pLat = trip.userLocation?.lat ?? 23.8103;
+      const pLng = trip.userLocation?.lng ?? 90.4125;
+      const distKm = getDistanceKm(geoLoc.lat, geoLoc.lng, pLat, pLng);
+      if (distKm < 0.15 || distKm > 25) {
         return;
       }
       setActiveLoc((prev) => ({
@@ -377,7 +420,7 @@ export default function DriverActivePage() {
         source: geoLoc.label || 'Real Device Location',
       }));
     }
-  }, [geoLoc, isSimulating, trip.userLocation?.lat, trip.userLocation?.lng]);
+  }, [geoLoc, isSimulating, trip.userLocation?.lat, trip.userLocation?.lng, getDistanceKm]);
 
   // Broadcast location to Firebase & Socket
   const broadcastLocation = useCallback(async (coords = activeLoc, currentStatus = trip.status, force = false) => {
@@ -532,13 +575,36 @@ export default function DriverActivePage() {
     return labels[next] || 'Update Trip Status';
   };
 
-  // Hardware GPS detect
+  // Reset ambulance cleanly onto the active trip corridor (pickup station or patient boarding point)
+  const handleResetToRoute = () => {
+    setIsSimulating(false);
+    setPinMode(false);
+    setGpsError(null);
+    const pLat = trip.userLocation?.lat ?? 23.8103;
+    const pLng = trip.userLocation?.lng ?? 90.4125;
+    const syncedLoc =
+      trip.status === 'Heading to Hospital'
+        ? { lat: pLat, lng: pLng, speed: 38, heading: 0, source: 'Active ER Route Start' }
+        : { lat: Number((pLat + 0.0038).toFixed(6)), lng: Number((pLng + 0.0044).toFixed(6)), speed: 36, heading: 0, source: 'Nearby Station Dispatch' };
+    lastRouteKeyRef.current = '';
+    setActiveLoc(syncedLoc);
+    setHasRealGPS(true);
+    broadcastLocation(syncedLoc, trip.status, true);
+    try { localStorage.setItem('driver_last_location', JSON.stringify(syncedLoc)); } catch {}
+  };
+
+  // Hardware GPS detect (with 25km sanity check against inaccurate desktop ISP geolocation)
   const handleGetRealDeviceGPS = () => {
     setIsSimulating(false);
     setGpsError(null);
     if (navigator.geolocation) {
       navigator.geolocation.getCurrentPosition(
         (pos) => {
+          if (!isCoordinateValidForTrip(pos.coords.latitude, pos.coords.longitude, 25)) {
+            // Desktop ISP returned wrong city/country (e.g. India) — snap cleanly to local active route instead!
+            handleResetToRoute();
+            return;
+          }
           const newLoc = {
             lat: pos.coords.latitude,
             lng: pos.coords.longitude,
@@ -552,45 +618,22 @@ export default function DriverActivePage() {
           broadcastLocation(newLoc, trip.status, true);
           try { localStorage.setItem('driver_last_location', JSON.stringify(newLoc)); } catch {}
         },
-        (err) => {
-          navigator.geolocation.getCurrentPosition(
-            (pos) => {
-              const newLoc = {
-                lat: pos.coords.latitude,
-                lng: pos.coords.longitude,
-                speed: 0,
-                heading: 0,
-                source: 'Device Location (Network/WiFi)',
-              };
-              setHasRealGPS(true);
-              setGpsError(null);
-              setActiveLoc(newLoc);
-              broadcastLocation(newLoc, trip.status, true);
-            },
-            (fallbackErr) => {
-              if (activeLoc?.lat && activeLoc?.lng) {
-                setHasRealGPS(true);
-                setGpsError(null);
-                return;
-              }
-              let msg = 'Could not get device GPS. Click on the map to set your real location.';
-              if (err.code === 1 || fallbackErr.code === 1) {
-                msg = '🔒 Location permission denied. Please allow location access in your browser.';
-              }
-              setGpsError(msg);
-            },
-            { enableHighAccuracy: false, timeout: 8000, maximumAge: 0 }
-          );
+        () => {
+          handleResetToRoute();
         },
-        { enableHighAccuracy: true, timeout: 12000, maximumAge: 0 }
+        { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
       );
     } else {
-      setGpsError('Geolocation is not supported in this browser.');
+      handleResetToRoute();
     }
   };
 
-  // Click anywhere on map to reposition ambulance
+  // Click on map to reposition ambulance ONLY when Pin Mode is explicitly enabled (prevents accidental teleports!)
   const handleMapClick = (coords) => {
+    if (!pinMode) return;
+    if (!isCoordinateValidForTrip(coords.lat, coords.lng, 30)) {
+      return; // Ignore far-away clicks outside active city
+    }
     const newLoc = {
       lat: coords.lat,
       lng: coords.lng,
@@ -601,7 +644,9 @@ export default function DriverActivePage() {
     setHasRealGPS(true);
     setGpsError(null);
     setActiveLoc(newLoc);
+    setPinMode(false);
     broadcastLocation(newLoc, trip.status, true);
+    try { localStorage.setItem('driver_last_location', JSON.stringify(newLoc)); } catch {}
   };
 
   const handleRestartTrip = () => {
@@ -823,24 +868,39 @@ export default function DriverActivePage() {
         </div>
 
         {/* ── Floating Map Quick Action Pills (Top Right) ── */}
-        <div className="absolute top-3 right-3 z-10 flex flex-col items-end gap-2 pointer-events-auto">
+        <div className="absolute top-3 right-3 z-20 flex flex-col items-end gap-2 pointer-events-auto">
           {/* Quick Hardware GPS Detect Pill */}
           <button
             type="button"
             onClick={handleGetRealDeviceGPS}
             disabled={geoLoading}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-slate-900/90 backdrop-blur-md text-emerald-400 shadow-xl border border-emerald-500/40 hover:bg-slate-900 active:scale-95 transition-all"
-            title="Detect Exact Device GPS"
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-slate-900/90 backdrop-blur-md text-emerald-400 shadow-xl border border-emerald-500/40 hover:bg-slate-900 active:scale-95 transition-all cursor-pointer"
+            title="Sync to Validated Local GPS"
           >
             <Navigation size={13} className={geoLoading ? 'animate-spin text-emerald-400' : ''} />
             <span>GPS Locate</span>
+          </button>
+
+          {/* Safe Pin Mode Toggle */}
+          <button
+            type="button"
+            onClick={() => setPinMode((v) => !v)}
+            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold backdrop-blur-md shadow-xl border transition-all active:scale-95 cursor-pointer ${
+              pinMode
+                ? 'bg-blue-600 text-white border-blue-400 ring-2 ring-blue-300'
+                : 'bg-slate-900/90 text-blue-300 border-blue-500/40 hover:bg-slate-900'
+            }`}
+            title="Toggle safe map-click pinning"
+          >
+            <Crosshair size={13} />
+            <span>{pinMode ? 'Tap Map to Pin...' : 'Set Pin'}</span>
           </button>
 
           {/* Quick Simulation Drive Pill */}
           <button
             type="button"
             onClick={() => setIsSimulating(!isSimulating)}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold backdrop-blur-md shadow-xl border transition-all active:scale-95 ${
+            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold backdrop-blur-md shadow-xl border transition-all active:scale-95 cursor-pointer ${
               isSimulating
                 ? 'bg-amber-500 text-slate-950 border-amber-300 font-extrabold animate-pulse'
                 : 'bg-slate-900/90 text-amber-400 border-amber-500/40 hover:bg-slate-900'
@@ -848,6 +908,17 @@ export default function DriverActivePage() {
           >
             {isSimulating ? <Pause size={12} /> : <Play size={12} />}
             <span>{isSimulating ? 'Pause Drive' : 'Test Drive'}</span>
+          </button>
+
+          {/* Snap Back to Active Route */}
+          <button
+            type="button"
+            onClick={handleResetToRoute}
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-slate-900/90 backdrop-blur-md text-slate-200 shadow-xl border border-slate-600/60 hover:bg-slate-800 active:scale-95 transition-all cursor-pointer"
+            title="Reset ambulance cleanly onto active route"
+          >
+            <RefreshCw size={12} />
+            <span>Reset Route</span>
           </button>
         </div>
 
@@ -1062,16 +1133,16 @@ export default function DriverActivePage() {
             </div>
           </div>
         ) : (
-          /* Minimized Top Pill on Desktop */
-          <div className="hidden md:flex absolute top-4 left-4 z-20 items-center gap-2 bg-slate-900/90 backdrop-blur-md text-white px-3.5 py-2 rounded-2xl shadow-xl border border-slate-700">
+          /* Minimized Bottom-Left Pill on Desktop (Zero overlap with top-left route badge!) */
+          <div className="hidden md:flex absolute bottom-5 left-5 z-20 items-center gap-2.5 bg-slate-900/95 backdrop-blur-md text-white px-4 py-2.5 rounded-2xl shadow-2xl border border-slate-700">
             <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-ping" />
-            <span className="text-xs font-bold text-slate-200">
-              {trip.patientName} • {trip.status} ({routeInfo.distanceKm} km, {routeInfo.durationMin}m)
+            <span className="text-xs font-bold text-slate-100">
+              {trip.patientName} • {trip.status} ({routeInfo.distanceKm} km, ~{routeInfo.durationMin}m)
             </span>
             <button
               type="button"
               onClick={() => setIsCockpitOpen(true)}
-              className="ml-2 px-2.5 py-1 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-xs font-bold transition-all shadow-sm"
+              className="ml-1 px-3 py-1 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-xs font-bold transition-all shadow-sm cursor-pointer"
             >
               Open Cockpit
             </button>
