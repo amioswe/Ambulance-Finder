@@ -4,6 +4,7 @@
 import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import ThemeToggle from '@/components/ui/ThemeToggle';
+import { usePersistedFilter } from '@/hooks/usePersistedFilter';
 import {
   Siren,
   PhoneCall,
@@ -223,8 +224,13 @@ export default function LandingPage() {
   const [openFaq, setOpenFaq] = useState(null);
   const [selectedHospital, setSelectedHospital] = useState(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [hospitalSearch, setHospitalSearch] = useState('');
-  const [hospitalCategory, setHospitalCategory] = useState('all');
+  const [hospitalSearch, setHospitalSearch] = usePersistedFilter('filters:landing:hospitalSearch', '', {
+    paramName: 'q',
+  });
+  const [hospitalCategory, setHospitalCategory] = usePersistedFilter('filters:landing:hospitalCategory', 'all', {
+    paramName: 'category',
+    allowedValues: ['all', 'cardiac', 'trauma', 'govt', 'private'],
+  });
 
   const filteredHospitals = HOSPITALS.filter((h) => {
     const matchCategory =

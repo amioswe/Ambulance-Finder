@@ -7,6 +7,7 @@ import Sidebar from '@/components/layout/Sidebar';
 import Badge from '@/components/ui/Badge';
 import { Search, ChevronLeft, Filter, Eye } from 'lucide-react';
 import { adminAPI } from '@/lib/api';
+import { usePersistedFilter } from '@/hooks/usePersistedFilter';
 
 const MOCK_BOOKINGS = [
   { _id: 'b001', user: 'John Doe',      driver: 'Rahim Ahmed',   emergencyType: 'Cardiac',     ambulanceType: 'Advanced', pickupLocation: 'Dhanmondi',  destination: 'DMCH',          status: 'Completed', fare: 1200, createdAt: '2024-06-10T08:30:00Z' },
@@ -22,8 +23,11 @@ const ALL_STATUSES = ['All', 'Pending', 'Accepted', 'En Route', 'Arrived', 'Comp
 
 export default function AdminBookingsPage() {
   const [bookings, setBookings] = useState(MOCK_BOOKINGS);
-  const [search, setSearch] = useState('');
-  const [statusFilter, setStatusFilter] = useState('All');
+  const [search, setSearch] = usePersistedFilter('filters:admin-bookings:search', '', { paramName: 'q' });
+  const [statusFilter, setStatusFilter] = usePersistedFilter('filters:admin-bookings:status', 'All', {
+    paramName: 'status',
+    allowedValues: ALL_STATUSES,
+  });
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {

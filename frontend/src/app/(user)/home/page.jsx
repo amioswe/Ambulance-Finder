@@ -10,6 +10,7 @@ import Navbar from '@/components/layout/Navbar';
 import BottomNav from '@/components/layout/BottomNav';
 import AmbulanceCard from '@/components/ambulance/AmbulanceCard';
 import { useGeolocation } from '@/hooks/useGeolocation';
+import { usePersistedFilter } from '@/hooks/usePersistedFilter';
 import { ambulanceAPI } from '@/lib/api';
 import { subscribeToAmbulanceLocation } from '@/lib/firebaseTracking';
 import { getNearbyHospitals, fetchRealNearbyHospitals, generateNearbyAmbulances } from '@/lib/hospitalData';
@@ -40,9 +41,17 @@ export default function HomePage() {
   const [hospitals, setHospitals] = useState(() =>
     getNearbyHospitals(23.8103, 90.4125, 'Dhaka')
   );
-  const [activeSheetTab, setActiveSheetTab] = useState('ambulances'); // 'ambulances' | 'hospitals'
-  const [selectedFilter, setSelectedFilter] = useState('All');
-  const [searchQuery, setSearchQuery] = useState('');
+  const [activeSheetTab, setActiveSheetTab] = usePersistedFilter('filters:user-home:tab', 'ambulances', {
+    paramName: 'tab',
+    allowedValues: ['ambulances', 'hospitals'],
+  }); // 'ambulances' | 'hospitals'
+  const [selectedFilter, setSelectedFilter] = usePersistedFilter('filters:user-home:type', 'All', {
+    paramName: 'type',
+    allowedValues: ['All', 'Basic', 'Advanced', 'ICU'],
+  });
+  const [searchQuery, setSearchQuery] = usePersistedFilter('filters:user-home:search', '', {
+    paramName: 'q',
+  });
   const [selectedAmbulance, setSelectedAmbulance] = useState(null);
   const [selectedHospital, setSelectedHospital] = useState(null);
   const [sheetExpanded, setSheetExpanded] = useState(false);

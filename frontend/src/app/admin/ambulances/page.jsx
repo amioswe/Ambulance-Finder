@@ -11,6 +11,7 @@ import Input from '@/components/ui/Input';
 import Select from '@/components/ui/Select';
 import { Plus, Edit2, Trash2, Search, ChevronLeft } from 'lucide-react';
 import { ambulanceAPI } from '@/lib/api';
+import { usePersistedFilter } from '@/hooks/usePersistedFilter';
 
 const MOCK_AMBULANCES = [
   { _id: 'a1', vehicleNumber: 'AMB-001', type: 'Basic', status: 'Available', driver: 'Rahim Ahmed', hospital: 'DMCH', lastMaintenance: '2024-05-01' },
@@ -32,7 +33,7 @@ const chipColor = {
 
 export default function AdminAmbulancesPage() {
   const [ambulances, setAmbulances] = useState(MOCK_AMBULANCES);
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = usePersistedFilter('filters:admin-ambulances:search', '', { paramName: 'q' });
   const [modalOpen, setModalOpen] = useState(false);
   const [editTarget, setEditTarget] = useState(null);
   const [form, setForm] = useState(EMPTY_FORM);

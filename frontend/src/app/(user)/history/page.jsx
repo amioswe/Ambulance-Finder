@@ -10,6 +10,7 @@ import BottomNav from '@/components/layout/BottomNav';
 import Badge from '@/components/ui/Badge';
 import Card from '@/components/ui/Card';
 import { userAPI } from '@/lib/api';
+import { usePersistedFilter } from '@/hooks/usePersistedFilter';
 
 const MOCK_HISTORY = [
   {
@@ -52,7 +53,7 @@ export default function HistoryPage() {
   const router = useRouter();
   const [bookings, setBookings] = useState(MOCK_HISTORY);
   const [loading, setLoading] = useState(true);
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = usePersistedFilter('filters:user-history:search', '', { paramName: 'q' });
 
   useEffect(() => {
     const fetch = async () => {
