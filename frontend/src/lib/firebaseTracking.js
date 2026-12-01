@@ -8,6 +8,18 @@ const hasBroadcast = typeof window !== 'undefined' && 'BroadcastChannel' in wind
 const localChannel = hasBroadcast ? new BroadcastChannel('ambulance_live_tracking') : null;
 
 /**
+ * Bound Firebase RTDB promises so offline/unreachable sockets never leave UI spinners hanging
+ */
+function withTimeout(promise, ms = 3500) {
+  return Promise.race([
+    promise,
+    new Promise((_, reject) =>
+      setTimeout(() => reject(new Error(`Firebase operation timed out after ${ms}ms`)), ms)
+    ),
+  ]);
+}
+
+/**
  * Driver writes live GPS location to Firebase
  * @param {string} bookingId - The booking or trip ID (e.g. 'active_trip', 'trip-001', or custom booking ID)
  * @param {object} coords - { lat, lng, speed, heading, status, driverName, vehicleNumber, source }
@@ -552,39 +564,43 @@ export async function acceptAmbulanceRequest(requestId, driverInfo = {}) {
       const requestRef = ref(rtdb, `requests/${reqId}`);
 
       // Atomic transaction: verify status is still pending before accepting
-      await runTransaction(requestRef, (currentData) => {
-        if (!currentData || currentData.status === 'pending') {
-          return {
-            ...(currentData || {}),
-            requestId: reqId,
-            status: 'Accepted',
-            driverId: driverUid,
-            driverDetails,
-            acceptedAt: Date.now(),
-            updatedAt: Date.now(),
-          };
-        }
-        // Already accepted by another driver
-        return currentData;
-      });
+      await withTimeout(
+        runTransaction(requestRef, (currentData) => {
+          if (!currentData || currentData.status === 'pending') {
+            return {
+              ...(currentData || {}),
+              requestId: reqId,
+              status: 'Accepted',
+              driverId: driverUid,
+              driverDetails,
+              acceptedAt: Date.now(),
+              updatedAt: Date.now(),
+            };
+          }
+          // Already accepted by another driver
+          return currentData;
+        })
+      );
 
       // Initialize locations/{requestId}/driver
-      await set(ref(rtdb, `locations/${reqId}/driver`), initialDriverLocation);
+      await withTimeout(set(ref(rtdb, `locations/${reqId}/driver`), initialDriverLocation));
 
       // Also update legacy live_tracking nodes with matching requestId
-      await update(ref(rtdb, 'live_tracking/active_trip'), {
-        requestId: reqId,
-        bookingId: reqId,
-        status: 'Accepted',
-        driverId: driverUid,
-        driverName: driverDetails.name,
-        vehicleNumber: driverDetails.vehicleNumber,
-        driverPhone: driverDetails.phone,
-        lat: driverDetails.lat,
-        lng: driverDetails.lng,
-        updatedAt: Date.now(),
-      });
-      await set(ref(rtdb, 'live_tracking/driver'), initialDriverLocation);
+      await withTimeout(
+        update(ref(rtdb, 'live_tracking/active_trip'), {
+          requestId: reqId,
+          bookingId: reqId,
+          status: 'Accepted',
+          driverId: driverUid,
+          driverName: driverDetails.name,
+          vehicleNumber: driverDetails.vehicleNumber,
+          driverPhone: driverDetails.phone,
+          lat: driverDetails.lat,
+          lng: driverDetails.lng,
+          updatedAt: Date.now(),
+        })
+      );
+      await withTimeout(set(ref(rtdb, 'live_tracking/driver'), initialDriverLocation));
     } catch (err) {
       console.warn('acceptAmbulanceRequest transaction error:', err.message);
     }
@@ -613,13 +629,15 @@ export async function updateRequestStatus(requestId, status, extra = {}) {
 
   if (rtdb) {
     try {
-      await update(ref(rtdb, `requests/${reqId}`), payload);
-      await update(ref(rtdb, 'live_tracking/active_trip'), {
-        requestId: reqId,
-        bookingId: reqId,
-        status,
-        updatedAt: Date.now(),
-      });
+      await withTimeout(update(ref(rtdb, `requests/${reqId}`), payload));
+      await withTimeout(
+        update(ref(rtdb, 'live_tracking/active_trip'), {
+          requestId: reqId,
+          bookingId: reqId,
+          status,
+          updatedAt: Date.now(),
+        })
+      );
     } catch (err) {
       console.warn('updateRequestStatus error:', err.message);
     }
@@ -868,20 +886,24 @@ export async function completeOrCancelTrip(requestId, status = 'completed') {
   if (rtdb) {
     try {
       // 1. Mark request status
-      await update(ref(rtdb, `requests/${reqId}`), {
-        status,
-        completedAt: Date.now(),
-        updatedAt: Date.now(),
-      });
+      await withTimeout(
+        update(ref(rtdb, `requests/${reqId}`), {
+          status,
+          completedAt: Date.now(),
+          updatedAt: Date.now(),
+        })
+      );
 
       // 2. Delete locations/{requestId} to protect privacy
-      await remove(ref(rtdb, `locations/${reqId}`));
+      await withTimeout(remove(ref(rtdb, `locations/${reqId}`)));
 
       // 3. Update legacy active_trip
-      await update(ref(rtdb, 'live_tracking/active_trip'), {
-        status: status === 'completed' ? 'Completed' : 'Cancelled',
-        completedAt: Date.now(),
-      });
+      await withTimeout(
+        update(ref(rtdb, 'live_tracking/active_trip'), {
+          status: status === 'completed' ? 'Completed' : 'Cancelled',
+          completedAt: Date.now(),
+        })
+      );
     } catch (e) {
       console.warn('completeOrCancelTrip warning:', e.message);
     }

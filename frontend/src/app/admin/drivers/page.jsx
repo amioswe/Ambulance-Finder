@@ -65,9 +65,10 @@ export default function AdminDriversPage() {
       } else {
         setDrivers((prev) => [...prev, { _id: Date.now().toString(), isOnline: false, rating: 0, totalTrips: 0, ...form }]);
       }
+    } finally {
+      setSaving(false);
+      setModalOpen(false);
     }
-    setSaving(false);
-    setModalOpen(false);
   };
 
   const handleDelete = async (id) => {

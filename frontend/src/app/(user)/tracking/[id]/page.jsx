@@ -72,9 +72,9 @@ function calcDistKm(lat1, lon1, lat2, lon2) {
   const a =
     Math.sin(dLat / 2) * Math.sin(dLat / 2) +
     Math.cos((lat1 * Math.PI) / 180) *
-      Math.cos((lat2 * Math.PI) / 180) *
-      Math.sin(dLon / 2) *
-      Math.sin(dLon / 2);
+    Math.cos((lat2 * Math.PI) / 180) *
+    Math.sin(dLon / 2) *
+    Math.sin(dLon / 2);
   return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
 
@@ -88,7 +88,7 @@ function getSavedLastLocation() {
         return { lat: parsed.lat, lng: parsed.lng, label: parsed.label };
       }
     }
-  } catch {}
+  } catch { }
   return null;
 }
 
@@ -98,17 +98,33 @@ function getUserCurrentLocation() {
       resolve(getSavedLastLocation());
       return;
     }
-    navigator.geolocation.getCurrentPosition(
-      (pos) => resolve({ lat: pos.coords.latitude, lng: pos.coords.longitude }),
-      () => {
-        navigator.geolocation.getCurrentPosition(
-          (pos) => resolve({ lat: pos.coords.latitude, lng: pos.coords.longitude }),
-          () => resolve(getSavedLastLocation()),
-          { enableHighAccuracy: false, timeout: 6000, maximumAge: 30000 }
-        );
-      },
-      { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
-    );
+    let settled = false;
+    const done = (val) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(safetyTimer);
+      resolve(val);
+    };
+    const safetyTimer = setTimeout(() => done(getSavedLastLocation()), 12000);
+    try {
+      navigator.geolocation.getCurrentPosition(
+        (pos) => done({ lat: pos.coords.latitude, lng: pos.coords.longitude }),
+        () => {
+          try {
+            navigator.geolocation.getCurrentPosition(
+              (pos) => done({ lat: pos.coords.latitude, lng: pos.coords.longitude }),
+              () => done(getSavedLastLocation()),
+              { enableHighAccuracy: false, timeout: 6000, maximumAge: 30000 }
+            );
+          } catch {
+            done(getSavedLastLocation());
+          }
+        },
+        { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
+      );
+    } catch {
+      done(getSavedLastLocation());
+    }
   });
 }
 
@@ -204,7 +220,7 @@ export default function TrackingPage() {
         const unique = parts.filter((v, i, arr) => arr.indexOf(v) === i);
         if (unique.length > 0) setPickupAddress(unique.join(', '));
       }
-    } catch {}
+    } catch { }
   }, []);
 
   // ── 1. Load Initial Booking from Backend / LocalStorage / GPS ──
@@ -217,13 +233,13 @@ export default function TrackingPage() {
           const current = localStorage.getItem('current_active_booking');
           const raw = byId || current;
           if (raw) cached = JSON.parse(raw);
-        } catch {}
+        } catch { }
 
         let userLastLoc = null;
         try {
           const rawLoc = localStorage.getItem('user_last_location');
           if (rawLoc) userLastLoc = JSON.parse(rawLoc);
-        } catch {}
+        } catch { }
 
         let b = null;
         try {
@@ -310,12 +326,12 @@ export default function TrackingPage() {
           destination: targetHosp ? targetHosp.name : destName || 'Nearest Emergency Hospital',
           driver: b?.driver || (initialStatus !== 'Pending' && closestAmb
             ? {
-                name: closestAmb.driver.name,
-                phone: closestAmb.driver.phone,
-                rating: closestAmb.rating,
-                vehicle_number: closestAmb.vehicleNumber,
-                type: closestAmb.type,
-              }
+              name: closestAmb.driver.name,
+              phone: closestAmb.driver.phone,
+              rating: closestAmb.rating,
+              vehicle_number: closestAmb.vehicleNumber,
+              type: closestAmb.type,
+            }
             : null),
         };
         setBooking(b ? { ...fallbackBooking, ...b, status: initialStatus } : fallbackBooking);
@@ -341,12 +357,12 @@ export default function TrackingPage() {
       setBooking((prev) => {
         const nextDriver = reqData.driverDetails
           ? {
-              name: reqData.driverDetails.name || 'Assigned Driver',
-              phone: reqData.driverDetails.phone || '01942809157',
-              rating: reqData.driverDetails.rating || 4.9,
-              vehicle_number: reqData.driverDetails.vehicleNumber || 'DHA-4421',
-              type: reqData.driverDetails.type || prev?.ambulanceType || 'Advanced',
-            }
+            name: reqData.driverDetails.name || 'Assigned Driver',
+            phone: reqData.driverDetails.phone || '01942809157',
+            rating: reqData.driverDetails.rating || 4.9,
+            vehicle_number: reqData.driverDetails.vehicleNumber || 'DHA-4421',
+            type: reqData.driverDetails.type || prev?.ambulanceType || 'Advanced',
+          }
           : prev?.driver;
 
         return {
@@ -436,7 +452,7 @@ export default function TrackingPage() {
         (pos) => {
           updateUserLiveLocation(reqKey, { lat: pos.coords.latitude, lng: pos.coords.longitude });
         },
-        () => {},
+        () => { },
         { enableHighAccuracy: true, timeout: 10000, maximumAge: 5000 }
       );
     }
@@ -453,9 +469,11 @@ export default function TrackingPage() {
   // ── 3. Fetch Turn-by-Turn Road Route from OSRM ──
   const fetchRoadRoute = useCallback(async (startPt, endPt) => {
     if (!startPt || !endPt) return null;
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timeoutId = controller ? setTimeout(() => controller.abort(), 5000) : null;
     try {
       const url = `https://router.project-osrm.org/route/v1/driving/${startPt.lng},${startPt.lat};${endPt.lng},${endPt.lat}?overview=full&geometries=geojson`;
-      const res = await fetch(url);
+      const res = await fetch(url, controller ? { signal: controller.signal } : undefined);
       if (res.ok) {
         const data = await res.json();
         const route = data.routes?.[0];
@@ -471,7 +489,9 @@ export default function TrackingPage() {
           return leafletPoints;
         }
       }
-    } catch {}
+    } catch { } finally {
+      if (timeoutId) clearTimeout(timeoutId);
+    }
 
     // Smooth fallback curve
     const steps = 16;
@@ -542,69 +562,71 @@ export default function TrackingPage() {
     async (amb) => {
       if (!amb) return;
       setDispatchingUnit(true);
-      setIsSimulating(false);
-      if (simIntervalRef.current) clearInterval(simIntervalRef.current);
-
-      setSelectedAmbulanceUnit(amb);
-      const ambLat = Number(amb.lat || amb.location?.lat);
-      const ambLng = Number(amb.lng || amb.location?.lng);
-      const driverName = typeof amb.driver === 'object' ? amb.driver?.name : amb.driver || 'Assigned Driver';
-      const driverPhone = typeof amb.driver === 'object' ? amb.driver?.phone : '01942809157';
-      const vehicleNumber = amb.vehicleNumber || 'DHA-4421';
-
-      const newPos = { lat: ambLat, lng: ambLng };
-      setDriverPos(newPos);
-      setTripPhase('pickup');
-      lastRouteTargetRef.current = '';
-
-      setBooking((prev) => ({
-        ...prev,
-        status: 'En Route',
-        driver: {
-          name: driverName,
-          phone: driverPhone,
-          rating: amb.rating || 4.9,
-          vehicle_number: vehicleNumber,
-          type: amb.type || 'Advanced',
-        },
-      }));
-
-      setLiveStreamStatus({
-        active: true,
-        source: `Unit ${vehicleNumber} Dispatched`,
-        speed: 38,
-        lastUpdated: new Date().toLocaleTimeString(),
-      });
-
-      if (patientPos) {
-        await fetchRoadRoute(newPos, patientPos);
-      }
-
-      // Sync acceptance & location to Firebase RTDB + localStorage so Driver tab also knows
       try {
-        const reqKey = id || 'active_trip';
-        await acceptAmbulanceRequest(reqKey, {
-          uid: amb.id || 'driver_nearest',
-          name: driverName,
-          phone: driverPhone,
-          vehicleNumber,
-          rating: amb.rating || 4.9,
-          lat: ambLat,
-          lng: ambLng,
-        });
-        await updateRequestStatus(reqKey, 'En Route');
-        await updateDriverLiveLocation(reqKey, {
-          lat: ambLat,
-          lng: ambLng,
-          speed: 38,
-          heading: 0,
-          status: 'En Route',
-          driverName,
-          vehicleNumber,
-        });
-      } catch {}
+        setIsSimulating(false);
+        if (simIntervalRef.current) clearInterval(simIntervalRef.current);
 
-      setDispatchingUnit(false);
+        setSelectedAmbulanceUnit(amb);
+        const ambLat = Number(amb.lat || amb.location?.lat);
+        const ambLng = Number(amb.lng || amb.location?.lng);
+        const driverName = typeof amb.driver === 'object' ? amb.driver?.name : amb.driver || 'Assigned Driver';
+        const driverPhone = typeof amb.driver === 'object' ? amb.driver?.phone : '01942809157';
+        const vehicleNumber = amb.vehicleNumber || 'DHA-4421';
+
+        const newPos = { lat: ambLat, lng: ambLng };
+        setDriverPos(newPos);
+        setTripPhase('pickup');
+        lastRouteTargetRef.current = '';
+
+        setBooking((prev) => ({
+          ...prev,
+          status: 'En Route',
+          driver: {
+            name: driverName,
+            phone: driverPhone,
+            rating: amb.rating || 4.9,
+            vehicle_number: vehicleNumber,
+            type: amb.type || 'Advanced',
+          },
+        }));
+
+        setLiveStreamStatus({
+          active: true,
+          source: `Unit ${vehicleNumber} Dispatched`,
+          speed: 38,
+          lastUpdated: new Date().toLocaleTimeString(),
+        });
+
+        if (patientPos) {
+          await fetchRoadRoute(newPos, patientPos);
+        }
+
+        // Sync acceptance & location to Firebase RTDB + localStorage so Driver tab also knows
+        try {
+          const reqKey = id || 'active_trip';
+          await acceptAmbulanceRequest(reqKey, {
+            uid: amb.id || 'driver_nearest',
+            name: driverName,
+            phone: driverPhone,
+            vehicleNumber,
+            rating: amb.rating || 4.9,
+            lat: ambLat,
+            lng: ambLng,
+          });
+          await updateRequestStatus(reqKey, 'En Route');
+          await updateDriverLiveLocation(reqKey, {
+            lat: ambLat,
+            lng: ambLng,
+            speed: 38,
+            heading: 0,
+            status: 'En Route',
+            driverName,
+            vehicleNumber,
+          });
+        } catch { }
+      } finally {
+        setDispatchingUnit(false);
+      }
     },
     [id, patientPos, fetchRoadRoute]
   );
@@ -828,24 +850,24 @@ export default function TrackingPage() {
   const displayDistance = isPendingAcceptance
     ? `${nearbyAmbulances[0]?.distance ?? 0.6} km nearest`
     : hasArrivedPickup
-    ? 'Arrived at Pickup'
-    : hasArrivedHospital
-    ? 'Arrived at Hospital ER'
-    : roadStats.distanceKm
-    ? `${roadStats.distanceKm} km away`
-    : directDist != null
-    ? `${directDist.toFixed(1)} km away`
-    : 'Calculating...';
+      ? 'Arrived at Pickup'
+      : hasArrivedHospital
+        ? 'Arrived at Hospital ER'
+        : roadStats.distanceKm
+          ? `${roadStats.distanceKm} km away`
+          : directDist != null
+            ? `${directDist.toFixed(1)} km away`
+            : 'Calculating...';
 
   const displayETA = isPendingAcceptance
     ? `~${nearbyAmbulances[0]?.estimatedTime ?? 2} min`
     : hasArrivedPickup || hasArrivedHospital
-    ? 'Now'
-    : roadStats.durationMin != null
-    ? `~${roadStats.durationMin} min`
-    : directDist != null
-    ? `~${Math.max(1, Math.round((directDist / 35) * 60))} min`
-    : '~3 min';
+      ? 'Now'
+      : roadStats.durationMin != null
+        ? `~${roadStats.durationMin} min`
+        : directDist != null
+          ? `~${Math.max(1, Math.round((directDist / 35) * 60))} min`
+          : '~3 min';
 
   const handleCancel = async () => {
     if (!confirm('Cancel this ambulance request?')) return;
@@ -853,8 +875,10 @@ export default function TrackingPage() {
     try {
       await completeOrCancelTrip(id, 'cancelled');
       await bookingAPI.cancel(id);
-      router.push('/home');
     } catch {
+      // Proceed to home even if remote cancel failed locally
+    } finally {
+      setCancelling(false);
       router.push('/home');
     }
   };
@@ -916,15 +940,14 @@ export default function TrackingPage() {
 
           <div className="flex items-center gap-2 shrink-0">
             <span
-              className={`text-[11px] font-extrabold px-3 py-1 rounded-full border ${
-                isPendingAcceptance
+              className={`text-[11px] font-extrabold px-3 py-1 rounded-full border ${isPendingAcceptance
                   ? 'bg-amber-50 text-amber-700 border-amber-300 animate-pulse'
                   : normalizedStatus === 'Completed'
-                  ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
-                  : tripPhase === 'hospital'
-                  ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                  : 'bg-rose-50 text-rose-700 border-rose-200'
-              }`}
+                    ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
+                    : tripPhase === 'hospital'
+                      ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                      : 'bg-rose-50 text-rose-700 border-rose-200'
+                }`}
             >
               {normalizedStatus}
             </span>
@@ -972,11 +995,10 @@ export default function TrackingPage() {
           </div>
         ) : (
           <div
-            className={`text-white rounded-2xl p-4 shadow-lg flex flex-col md:flex-row md:items-center justify-between gap-3 ${
-              tripPhase === 'hospital'
+            className={`text-white rounded-2xl p-4 shadow-lg flex flex-col md:flex-row md:items-center justify-between gap-3 ${tripPhase === 'hospital'
                 ? 'bg-gradient-to-r from-emerald-600 via-teal-600 to-blue-700'
                 : 'bg-gradient-to-r from-rose-600 via-red-600 to-indigo-700'
-            }`}
+              }`}
           >
             <div className="flex items-center gap-3">
               <span className="relative flex h-3.5 w-3.5 shrink-0">
@@ -988,21 +1010,21 @@ export default function TrackingPage() {
                   {hasArrivedPickup
                     ? '✅ Ambulance Arrived at Patient Pickup!'
                     : hasArrivedHospital
-                    ? `🏥 Patient Safely Delivered to ${selectedHospital.shortName} ER!`
-                    : isSimulating
-                    ? tripPhase === 'pickup'
-                      ? `🚑 ${booking?.driver?.vehicle_number || 'DHA-4421'} Driving to Your Location`
-                      : `🚑 Heading to ${selectedHospital.shortName} Emergency Room`
-                    : tripPhase === 'pickup'
-                    ? `🚑 Driver Accepted (${booking?.driver?.vehicle_number || 'DHA-4421'}) — En Route to Pickup`
-                    : `🏥 Phase 2: Transporting Patient to ${selectedHospital.shortName} ER`}
+                      ? `🏥 Patient Safely Delivered to ${selectedHospital.shortName} ER!`
+                      : isSimulating
+                        ? tripPhase === 'pickup'
+                          ? `🚑 ${booking?.driver?.vehicle_number || 'DHA-4421'} Driving to Your Location`
+                          : `🚑 Heading to ${selectedHospital.shortName} Emergency Room`
+                        : tripPhase === 'pickup'
+                          ? `🚑 Driver Accepted (${booking?.driver?.vehicle_number || 'DHA-4421'}) — En Route to Pickup`
+                          : `🏥 Phase 2: Transporting Patient to ${selectedHospital.shortName} ER`}
                 </p>
                 <p className="text-xs text-white/85 mt-0.5">
                   {hasArrivedPickup
                     ? `Ready to depart for ${selectedHospital.name} (${selectedHospital.distance ?? 1.2} km away).`
                     : hasArrivedHospital
-                    ? 'Emergency handover complete. Thank you for using AmbulanceFinder.'
-                    : `${displayDistance} • ETA ${displayETA} • Live Firebase GPS Synced`}
+                      ? 'Emergency handover complete. Thank you for using AmbulanceFinder.'
+                      : `${displayDistance} • ETA ${displayETA} • Live Firebase GPS Synced`}
                 </p>
               </div>
             </div>
@@ -1029,9 +1051,8 @@ export default function TrackingPage() {
                 <button
                   type="button"
                   onClick={startLiveMovement}
-                  className={`px-4 py-2 rounded-xl text-xs font-extrabold bg-white shadow-md flex items-center gap-1.5 transition-all active:scale-95 cursor-pointer ${
-                    tripPhase === 'hospital' ? 'text-emerald-700 hover:bg-emerald-50' : 'text-rose-700 hover:bg-rose-50'
-                  }`}
+                  className={`px-4 py-2 rounded-xl text-xs font-extrabold bg-white shadow-md flex items-center gap-1.5 transition-all active:scale-95 cursor-pointer ${tripPhase === 'hospital' ? 'text-emerald-700 hover:bg-emerald-50' : 'text-rose-700 hover:bg-rose-50'
+                    }`}
                 >
                   <Play size={14} className={tripPhase === 'hospital' ? 'fill-emerald-700' : 'fill-rose-700'} />
                   <span>{tripPhase === 'pickup' ? 'Watch Live Drive to Pickup' : 'Drive to Hospital ER'}</span>
@@ -1077,22 +1098,20 @@ export default function TrackingPage() {
               <button
                 type="button"
                 onClick={returnToPickupPhase}
-                className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
-                  tripPhase === 'pickup'
+                className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${tripPhase === 'pickup'
                     ? 'bg-rose-600 text-white shadow-xs'
                     : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-100'
-                }`}
+                  }`}
               >
                 Phase 1: 🚑 Pickup
               </button>
               <button
                 type="button"
                 onClick={() => proceedToHospital(selectedHospital)}
-                className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
-                  tripPhase === 'hospital'
+                className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${tripPhase === 'hospital'
                     ? 'bg-emerald-600 text-white shadow-xs'
                     : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-100'
-                }`}
+                  }`}
               >
                 Phase 2: 🏥 Hospital ER
               </button>
@@ -1103,11 +1122,10 @@ export default function TrackingPage() {
               <button
                 type="button"
                 onClick={() => setShowNearbyUnitsOnMap((v) => !v)}
-                className={`px-2.5 py-1 rounded-lg font-bold flex items-center gap-1 border transition-all cursor-pointer ${
-                  showNearbyUnitsOnMap
+                className={`px-2.5 py-1 rounded-lg font-bold flex items-center gap-1 border transition-all cursor-pointer ${showNearbyUnitsOnMap
                     ? 'bg-rose-50 text-rose-700 border-rose-200'
                     : 'bg-white text-slate-400 border-slate-200'
-                }`}
+                  }`}
               >
                 {showNearbyUnitsOnMap ? <Eye size={12} /> : <EyeOff size={12} />}
                 <span>Nearby 🚑 ({nearbyAmbulances.slice(0, 4).length})</span>
@@ -1116,11 +1134,10 @@ export default function TrackingPage() {
               <button
                 type="button"
                 onClick={() => setShowNearbyHospitalsOnMap((v) => !v)}
-                className={`px-2.5 py-1 rounded-lg font-bold flex items-center gap-1 border transition-all cursor-pointer ${
-                  showNearbyHospitalsOnMap
+                className={`px-2.5 py-1 rounded-lg font-bold flex items-center gap-1 border transition-all cursor-pointer ${showNearbyHospitalsOnMap
                     ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
                     : 'bg-white text-slate-400 border-slate-200'
-                }`}
+                  }`}
               >
                 {showNearbyHospitalsOnMap ? <Eye size={12} /> : <EyeOff size={12} />}
                 <span>Nearby 🏥 ({nearbyHospitals.slice(0, 5).length})</span>
@@ -1224,11 +1241,10 @@ export default function TrackingPage() {
                     key={amb.id}
                     type="button"
                     onClick={() => handleSelectAmbulance(amb)}
-                    className={`p-3 rounded-xl text-left border-2 transition-all cursor-pointer flex flex-col justify-between ${
-                      isSelected
+                    className={`p-3 rounded-xl text-left border-2 transition-all cursor-pointer flex flex-col justify-between ${isSelected
                         ? 'border-rose-500 bg-rose-50/70 ring-2 ring-rose-500/15 shadow-xs'
                         : 'border-slate-200 bg-slate-50/50 hover:border-rose-300 hover:bg-white'
-                    }`}
+                      }`}
                   >
                     <div className="flex items-center justify-between gap-1">
                       <span className="font-extrabold text-xs text-slate-900 flex items-center gap-1">
@@ -1281,11 +1297,10 @@ export default function TrackingPage() {
                     key={h.id}
                     type="button"
                     onClick={() => proceedToHospital(h)}
-                    className={`p-3 rounded-xl text-left border-2 transition-all cursor-pointer flex flex-col justify-between ${
-                      isSelected
+                    className={`p-3 rounded-xl text-left border-2 transition-all cursor-pointer flex flex-col justify-between ${isSelected
                         ? 'border-emerald-500 bg-emerald-50/70 ring-2 ring-emerald-500/15 shadow-xs'
                         : 'border-slate-200 bg-slate-50/50 hover:border-emerald-300 hover:bg-white'
-                    }`}
+                      }`}
                   >
                     <div className="flex items-center justify-between gap-1.5">
                       <span className="font-extrabold text-xs text-slate-900 truncate">{h.shortName}</span>
@@ -1326,18 +1341,16 @@ export default function TrackingPage() {
                 return (
                   <div
                     key={step}
-                    className={`p-2.5 rounded-xl border flex items-center gap-2.5 transition-all ${
-                      active
+                    className={`p-2.5 rounded-xl border flex items-center gap-2.5 transition-all ${active
                         ? 'bg-rose-50 border-rose-300 ring-2 ring-rose-100'
                         : done
-                        ? 'bg-emerald-50/50 border-emerald-200'
-                        : 'bg-slate-50 border-slate-100'
-                    }`}
+                          ? 'bg-emerald-50/50 border-emerald-200'
+                          : 'bg-slate-50 border-slate-100'
+                      }`}
                   >
                     <div
-                      className={`w-6 h-6 rounded-full flex items-center justify-center text-[11px] font-extrabold shrink-0 ${
-                        done ? 'bg-emerald-500 text-white' : active ? 'bg-rose-600 text-white' : 'bg-slate-200 text-slate-400'
-                      }`}
+                      className={`w-6 h-6 rounded-full flex items-center justify-center text-[11px] font-extrabold shrink-0 ${done ? 'bg-emerald-500 text-white' : active ? 'bg-rose-600 text-white' : 'bg-slate-200 text-slate-400'
+                        }`}
                     >
                       {done ? '✓' : i + 1}
                     </div>

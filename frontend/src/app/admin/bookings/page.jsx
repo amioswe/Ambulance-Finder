@@ -31,8 +31,10 @@ export default function AdminBookingsPage() {
       try {
         const res = await adminAPI.getBookings();
         if (res.data?.bookings?.length > 0) setBookings(res.data.bookings);
-      } catch {}
-      setLoading(false);
+      } catch {
+      } finally {
+        setLoading(false);
+      }
     };
     fetch();
   }, []);

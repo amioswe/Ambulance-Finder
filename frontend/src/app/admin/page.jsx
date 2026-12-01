@@ -79,8 +79,10 @@ export default function AdminDashboard() {
             }))
           );
         }
-      } catch {}
-      setLoading(false);
+      } catch {
+      } finally {
+        setLoading(false);
+      }
     };
     fetchData();
   }, []);

@@ -4,9 +4,9 @@
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { 
-  MapPin, Phone, AlertCircle, Navigation, Power, CheckCircle2, 
-  XCircle, Clock, ShieldCheck, Activity, Award, Radio, ChevronRight, 
+import {
+  MapPin, Phone, AlertCircle, Navigation, Power, CheckCircle2,
+  XCircle, Clock, ShieldCheck, Activity, Award, Radio, ChevronRight,
   Sparkles, Compass, AlertTriangle, ArrowRight, Zap, Check
 } from 'lucide-react';
 import Navbar from '@/components/layout/Navbar';
@@ -68,7 +68,7 @@ export default function DriverDashboard() {
             notes: b.notes || 'Trauma stabilization & urgent hospital transfer',
           });
         }
-      } catch {}
+      } catch { }
     };
 
     loadLocalFallbackRequest();
@@ -111,80 +111,85 @@ export default function DriverDashboard() {
   const handleToggleOnline = async () => {
     setToggling(true);
     try {
-      await driverAPI.toggleOnline(!isOnline);
-    } catch {}
-    emit('driver:status', { isOnline: !isOnline });
-    setIsOnline((v) => !v);
-    if (isOnline) setIncomingRequest(null);
-    setToggling(false);
+      try {
+        await driverAPI.toggleOnline(!isOnline);
+      } catch { }
+      emit('driver:status', { isOnline: !isOnline });
+      setIsOnline((v) => !v);
+      if (isOnline) setIncomingRequest(null);
+    } finally {
+      setToggling(false);
+    }
   };
 
   const handleAccept = async () => {
     if (!incomingRequest) return;
     setAccepting(true);
-    const reqId = incomingRequest.requestId || incomingRequest._id || 'active_trip';
-
-    const pLat = incomingRequest.pickupCoords?.lat;
-    const pLng = incomingRequest.pickupCoords?.lng;
-    // Place driver cleanly ~0.6–0.7 km away from patient's actual pickup point (matches nearest DHA-4421 unit)
-    const driverStartLat = typeof pLat === 'number' ? Number((pLat + 0.0038).toFixed(6)) : 23.8231;
-    const driverStartLng = typeof pLng === 'number' ? Number((pLng + 0.0044).toFixed(6)) : 90.4263;
-
     try {
-      localStorage.setItem('driver_active_trip', JSON.stringify({
-        _id: reqId,
-        status: 'Accepted',
-        patientName: incomingRequest.patientName,
-        emergencyType: incomingRequest.emergencyType,
-        requestMode: incomingRequest.requestMode,
-        estimatedFare: incomingRequest.estimatedFare,
-        ambulanceType: incomingRequest.ambulanceType,
-        pickupLocation: incomingRequest.pickupLocation,
-        userLocation: incomingRequest.pickupCoords || { lat: driverStartLat - 0.0038, lng: driverStartLng - 0.0044 },
-        destination: incomingRequest.destination,
-        destinationHospital: incomingRequest.destinationCoords
-          ? { name: incomingRequest.destination, lat: incomingRequest.destinationCoords.lat, lng: incomingRequest.destinationCoords.lng }
-          : null,
-        userPhone: incomingRequest.user?.phone || '+880 1700-000000',
-        driverStart: { lat: driverStartLat, lng: driverStartLng },
-      }));
-      localStorage.removeItem('last_emergency_booking');
-      const existingBooking = localStorage.getItem(`booking_${reqId}`);
-      if (existingBooking) {
-        const parsed = JSON.parse(existingBooking);
-        parsed.status = 'Accepted';
-        localStorage.setItem(`booking_${reqId}`, JSON.stringify(parsed));
-        localStorage.setItem('current_active_booking', JSON.stringify(parsed));
-      }
-    } catch {}
+      const reqId = incomingRequest.requestId || incomingRequest._id || 'active_trip';
 
-    try {
-      // Roadmap Step 4: Driver accepts request via transaction using nearby station coordinates
-      await acceptAmbulanceRequest(reqId, {
-        uid: 'driver_dha_4421',
-        name: 'Tanvir Ahmed Tonmoy',
-        phone: '01942809157',
-        vehicleNumber: 'DHA-4421',
-        rating: 4.9,
-        lat: driverStartLat,
-        lng: driverStartLng,
-      });
+      const pLat = incomingRequest.pickupCoords?.lat;
+      const pLng = incomingRequest.pickupCoords?.lng;
+      // Place driver cleanly ~0.6–0.7 km away from patient's actual pickup point (matches nearest DHA-4421 unit)
+      const driverStartLat = typeof pLat === 'number' ? Number((pLat + 0.0038).toFixed(6)) : 23.8231;
+      const driverStartLng = typeof pLng === 'number' ? Number((pLng + 0.0044).toFixed(6)) : 90.4263;
 
-      await driverAPI.updateBookingStatus(reqId, 'Accepted');
-    } catch (e) {
-      console.warn('Accept booking error:', e);
-      if (e?.response?.status === 409) {
-        alert(e.response?.data?.message || 'This trip has already been accepted by another driver.');
-        setIncomingRequest(null);
-        setAccepting(false);
-        return;
+      try {
+        localStorage.setItem('driver_active_trip', JSON.stringify({
+          _id: reqId,
+          status: 'Accepted',
+          patientName: incomingRequest.patientName,
+          emergencyType: incomingRequest.emergencyType,
+          requestMode: incomingRequest.requestMode,
+          estimatedFare: incomingRequest.estimatedFare,
+          ambulanceType: incomingRequest.ambulanceType,
+          pickupLocation: incomingRequest.pickupLocation,
+          userLocation: incomingRequest.pickupCoords || { lat: driverStartLat - 0.0038, lng: driverStartLng - 0.0044 },
+          destination: incomingRequest.destination,
+          destinationHospital: incomingRequest.destinationCoords
+            ? { name: incomingRequest.destination, lat: incomingRequest.destinationCoords.lat, lng: incomingRequest.destinationCoords.lng }
+            : null,
+          userPhone: incomingRequest.user?.phone || '+880 1700-000000',
+          driverStart: { lat: driverStartLat, lng: driverStartLng },
+        }));
+        localStorage.removeItem('last_emergency_booking');
+        const existingBooking = localStorage.getItem(`booking_${reqId}`);
+        if (existingBooking) {
+          const parsed = JSON.parse(existingBooking);
+          parsed.status = 'Accepted';
+          localStorage.setItem(`booking_${reqId}`, JSON.stringify(parsed));
+          localStorage.setItem('current_active_booking', JSON.stringify(parsed));
+        }
+      } catch { }
+
+      try {
+        // Roadmap Step 4: Driver accepts request via transaction using nearby station coordinates
+        await acceptAmbulanceRequest(reqId, {
+          uid: 'driver_dha_4421',
+          name: 'Tanvir Ahmed Tonmoy',
+          phone: '01942809157',
+          vehicleNumber: 'DHA-4421',
+          rating: 4.9,
+          lat: driverStartLat,
+          lng: driverStartLng,
+        });
+
+        await driverAPI.updateBookingStatus(reqId, 'Accepted');
+      } catch (e) {
+        console.warn('Accept booking error:', e);
+        if (e?.response?.status === 409) {
+          alert(e.response?.data?.message || 'This trip has already been accepted by another driver.');
+          setIncomingRequest(null);
+          return;
+        }
       }
+
+      setActiveTrip(incomingRequest);
+      setIncomingRequest(null);
+      router.push(`/active?id=${reqId}`);
+    } finally {
+      setAccepting(false);
     }
-
-    setActiveTrip(incomingRequest);
-    setIncomingRequest(null);
-    setAccepting(false);
-    router.push(`/active?id=${reqId}`);
   };
 
   const handleReject = () => {
@@ -196,7 +201,7 @@ export default function DriverDashboard() {
       <Navbar />
 
       <main className="flex-1 max-w-4xl mx-auto w-full px-4 py-6 space-y-6">
-        
+
         {/* ── Driver Cockpit Status Card ── */}
         <div className="bg-white rounded-3xl border border-gray-200/80 p-5 sm:p-6 shadow-sm relative overflow-hidden">
           {/* Subtle decorative glow */}
@@ -210,11 +215,10 @@ export default function DriverDashboard() {
               <div>
                 <div className="flex items-center gap-2">
                   <h1 className="text-lg sm:text-xl font-bold text-gray-900">Driver Dispatch Console</h1>
-                  <span className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full border ${
-                    isOnline 
-                      ? 'bg-emerald-50 text-emerald-700 border-emerald-200' 
+                  <span className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full border ${isOnline
+                      ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
                       : 'bg-gray-100 text-gray-500 border-gray-200'
-                  }`}>
+                    }`}>
                     {isOnline ? '🟢 Live On Radar' : '⚪ Standby Offline'}
                   </span>
                 </div>
@@ -238,15 +242,13 @@ export default function DriverDashboard() {
                 type="button"
                 onClick={handleToggleOnline}
                 disabled={toggling}
-                className={`relative w-14 h-8 rounded-full transition-all duration-300 focus:outline-none p-1 ${
-                  isOnline ? 'bg-emerald-500 shadow-md shadow-emerald-200' : 'bg-gray-300'
-                } ${toggling ? 'opacity-60 cursor-not-allowed' : 'cursor-pointer'}`}
+                className={`relative w-14 h-8 rounded-full transition-all duration-300 focus:outline-none p-1 ${isOnline ? 'bg-emerald-500 shadow-md shadow-emerald-200' : 'bg-gray-300'
+                  } ${toggling ? 'opacity-60 cursor-not-allowed' : 'cursor-pointer'}`}
                 title="Toggle Duty Status"
               >
                 <div
-                  className={`w-6 h-6 bg-white rounded-full shadow-md transition-all duration-300 flex items-center justify-center text-[10px] ${
-                    isOnline ? 'translate-x-6 text-emerald-600 font-bold' : 'translate-x-0 text-gray-400'
-                  }`}
+                  className={`w-6 h-6 bg-white rounded-full shadow-md transition-all duration-300 flex items-center justify-center text-[10px] ${isOnline ? 'translate-x-6 text-emerald-600 font-bold' : 'translate-x-0 text-gray-400'
+                    }`}
                 >
                   {isOnline ? '✓' : ''}
                 </div>
@@ -384,7 +386,7 @@ export default function DriverDashboard() {
 
               {/* Clean Connected Route Timeline (Uber/Careem Style) */}
               <div className="bg-slate-50/80 rounded-2xl p-4 border border-slate-200/80 space-y-3.5 relative">
-                
+
                 {/* 1. Pickup Point */}
                 <div className="flex items-start gap-3 relative">
                   <div className="w-8 h-8 rounded-xl bg-rose-500 text-white flex items-center justify-center text-sm font-bold shadow-xs shrink-0 mt-0.5">

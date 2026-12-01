@@ -63,9 +63,10 @@ export default function AdminAmbulancesPage() {
     } catch {
       if (editTarget) setAmbulances((prev) => prev.map((a) => a._id === editTarget._id ? { ...a, ...form } : a));
       else setAmbulances((prev) => [...prev, { _id: Date.now().toString(), lastMaintenance: new Date().toISOString().split('T')[0], ...form }]);
+    } finally {
+      setSaving(false);
+      setModalOpen(false);
     }
-    setSaving(false);
-    setModalOpen(false);
   };
 
   const handleDelete = async (id) => {

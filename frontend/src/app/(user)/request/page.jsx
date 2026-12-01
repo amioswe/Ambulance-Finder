@@ -124,6 +124,8 @@ export default function RequestPage() {
   const destinationRef = useRef(null);
 
   const searchDebounceRef = useRef(null);
+  const searchAbortRef = useRef(null);
+  const searchRequestIdRef = useRef(0);
   const isSubmittingRef = useRef(false);
   const idempotencyKeyRef = useRef(null);
 
@@ -187,10 +189,15 @@ export default function RequestPage() {
   // Reverse geocode coordinates to clean readable address (e.g., "Nikunja 2, Khilkhet, Dhaka")
   const reverseGeocode = useCallback(async (lat, lng) => {
     setGeocodingLoading(true);
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timeoutId = controller ? setTimeout(() => controller.abort(), 5000) : null;
     try {
       const res = await fetch(
         `https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lng}&zoom=18&addressdetails=1&accept-language=en`,
-        { headers: { 'User-Agent': 'AmbulanceFinderApp/1.0' } }
+        {
+          headers: { 'User-Agent': 'AmbulanceFinderApp/1.0' },
+          ...(controller ? { signal: controller.signal } : {}),
+        }
       );
       if (res.ok) {
         const data = await res.json();
@@ -210,6 +217,7 @@ export default function RequestPage() {
     } catch (e) {
       // Fallback
     } finally {
+      if (timeoutId) clearTimeout(timeoutId);
       setGeocodingLoading(false);
     }
   }, []);
@@ -255,6 +263,23 @@ export default function RequestPage() {
     }
   }, [currentGeoLoc, reverseGeocode]);
 
+  const cancelPendingAddressSearch = useCallback(() => {
+    if (searchDebounceRef.current) {
+      clearTimeout(searchDebounceRef.current);
+      searchDebounceRef.current = null;
+    }
+    if (searchAbortRef.current) {
+      searchAbortRef.current.abort();
+      searchAbortRef.current = null;
+    }
+    searchRequestIdRef.current += 1;
+    setSearchingAddress(false);
+  }, []);
+
+  useEffect(() => {
+    return () => cancelPendingAddressSearch();
+  }, [cancelPendingAddressSearch]);
+
   // Address search autocomplete debouncer
   const handleAddressInputChange = (e) => {
     resetIdempotencyKey();
@@ -264,34 +289,46 @@ export default function RequestPage() {
       setErrors((p) => ({ ...p, pickupLocation: '', submit: '' }));
     }
 
-    if (searchDebounceRef.current) clearTimeout(searchDebounceRef.current);
+    cancelPendingAddressSearch();
 
     if (val.trim().length >= 3) {
+      const reqId = ++searchRequestIdRef.current;
       setSearchingAddress(true);
       searchDebounceRef.current = setTimeout(async () => {
+        const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+        searchAbortRef.current = controller;
+        const timeoutId = controller ? setTimeout(() => controller.abort(), 5000) : null;
         try {
           const res = await fetch(
             `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(val)}&countrycodes=bd&limit=4&accept-language=en`,
-            { headers: { 'User-Agent': 'AmbulanceFinderApp/1.0' } }
+            {
+              headers: { 'User-Agent': 'AmbulanceFinderApp/1.0' },
+              ...(controller ? { signal: controller.signal } : {}),
+            }
           );
-          if (res.ok) {
+          if (res.ok && reqId === searchRequestIdRef.current) {
             const data = await res.json();
             setSearchSuggestions(data);
           }
         } catch {
-          setSearchSuggestions([]);
+          if (reqId === searchRequestIdRef.current) {
+            setSearchSuggestions([]);
+          }
         } finally {
-          setSearchingAddress(false);
+          if (timeoutId) clearTimeout(timeoutId);
+          if (reqId === searchRequestIdRef.current) {
+            setSearchingAddress(false);
+          }
         }
       }, 400);
     } else {
       setSearchSuggestions([]);
-      setSearchingAddress(false);
     }
   };
 
   const selectSuggestion = (item) => {
     resetIdempotencyKey();
+    cancelPendingAddressSearch();
     const clean = item.display_name?.split(',').slice(0, 3).join(', ') || item.display_name;
     const lat = Number(item.lat);
     const lng = Number(item.lon);
@@ -307,6 +344,7 @@ export default function RequestPage() {
 
   const selectPreset = (preset) => {
     resetIdempotencyKey();
+    cancelPendingAddressSearch();
     setForm((p) => ({ ...p, pickupLocation: preset.address }));
     setPickupCoords({ lat: preset.lat, lng: preset.lng });
     setSearchSuggestions([]);
@@ -316,55 +354,92 @@ export default function RequestPage() {
   };
 
   // High-accuracy live device GPS with fallback to WiFi/Network
-  const handleDetectLiveGPS = () => {
+  const handleDetectLiveGPS = async () => {
     if (navigator?.geolocation) {
       setGeocodingLoading(true);
-      navigator.geolocation.getCurrentPosition(
-        (pos) => {
-          const lat = pos.coords.latitude;
-          const lng = pos.coords.longitude;
-          setPickupCoords({ lat, lng });
-          reverseGeocode(lat, lng);
-          // Immediately sync with Firebase live_tracking/user and active_trip
-          updatePatientLocation('active_trip', {
-            lat,
-            lng,
-            address: form.pickupLocation || 'Live GPS Location',
-          });
-          try {
-            localStorage.setItem('user_last_location', JSON.stringify({ lat, lng, label: 'Your Exact GPS Location' }));
-          } catch {}
+      let settled = false;
+      const safetyTimer = setTimeout(async () => {
+        if (settled) return;
+        settled = true;
+        try {
+          await getLocation({ forceFresh: true });
+        } finally {
           setGeocodingLoading(false);
-        },
-        (err) => {
-          // Low accuracy network/WiFi fallback
-          navigator.geolocation.getCurrentPosition(
-            (pos) => {
+        }
+      }, 20000);
+
+      const finishDetect = () => {
+        if (settled) return false;
+        settled = true;
+        clearTimeout(safetyTimer);
+        return true;
+      };
+
+      try {
+        navigator.geolocation.getCurrentPosition(
+          async (pos) => {
+            if (!finishDetect()) return;
+            try {
               const lat = pos.coords.latitude;
               const lng = pos.coords.longitude;
               setPickupCoords({ lat, lng });
-              reverseGeocode(lat, lng);
               updatePatientLocation('active_trip', {
                 lat,
                 lng,
-                address: form.pickupLocation || 'Network Location',
+                address: form.pickupLocation || 'Live GPS Location',
               });
               try {
-                localStorage.setItem('user_last_location', JSON.stringify({ lat, lng, label: 'Network Location' }));
+                localStorage.setItem('user_last_location', JSON.stringify({ lat, lng, label: 'Your Exact GPS Location' }));
               } catch {}
+              await reverseGeocode(lat, lng);
+            } finally {
               setGeocodingLoading(false);
-            },
-            () => {
-              getLocation();
-              setGeocodingLoading(false);
-            },
-            { enableHighAccuracy: false, timeout: 8000, maximumAge: 0 }
-          );
-        },
-        { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
-      );
+            }
+          },
+          () => {
+            try {
+              // Low accuracy network/WiFi fallback
+              navigator.geolocation.getCurrentPosition(
+                async (pos) => {
+                  if (!finishDetect()) return;
+                  try {
+                    const lat = pos.coords.latitude;
+                    const lng = pos.coords.longitude;
+                    setPickupCoords({ lat, lng });
+                    updatePatientLocation('active_trip', {
+                      lat,
+                      lng,
+                      address: form.pickupLocation || 'Network Location',
+                    });
+                    try {
+                      localStorage.setItem('user_last_location', JSON.stringify({ lat, lng, label: 'Network Location' }));
+                    } catch {}
+                    await reverseGeocode(lat, lng);
+                  } finally {
+                    setGeocodingLoading(false);
+                  }
+                },
+                async () => {
+                  if (!finishDetect()) return;
+                  try {
+                    await getLocation({ forceFresh: true });
+                  } finally {
+                    setGeocodingLoading(false);
+                  }
+                },
+                { enableHighAccuracy: false, timeout: 8000, maximumAge: 0 }
+              );
+            } catch {
+              if (finishDetect()) setGeocodingLoading(false);
+            }
+          },
+          { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
+        );
+      } catch {
+        if (finishDetect()) setGeocodingLoading(false);
+      }
     } else {
-      getLocation();
+      await getLocation({ forceFresh: true });
     }
   };
 
@@ -968,7 +1043,12 @@ export default function RequestPage() {
                   {form.pickupLocation && (
                     <button
                       type="button"
-                      onClick={() => setForm((p) => ({ ...p, pickupLocation: '' }))}
+                      onClick={() => {
+                        resetIdempotencyKey();
+                        cancelPendingAddressSearch();
+                        setSearchSuggestions([]);
+                        setForm((p) => ({ ...p, pickupLocation: '' }));
+                      }}
                       className="absolute right-3 top-1/2 -translate-y-1/2 p-1 text-gray-400 hover:text-gray-600 rounded-full"
                     >
                       <X size={14} />

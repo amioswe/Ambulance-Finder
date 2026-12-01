@@ -110,8 +110,9 @@ export default function ReportsPage() {
         if (d?.topDrivers?.length)      setDrivers(d.topDrivers);
       } catch (e) {
         setError('Live data unavailable — showing sample data');
+      } finally {
+        setLoading(false);
       }
-      setLoading(false);
     };
     load();
   }, []);

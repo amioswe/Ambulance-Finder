@@ -16,6 +16,8 @@ const DEFAULT_FALLBACK = {
  * Reverse geocode coordinates to human-readable street/area name using OpenStreetMap Nominatim
  */
 export async function reverseGeocode(lat, lng) {
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timeoutId = controller ? setTimeout(() => controller.abort(), 4500) : null;
   try {
     const res = await fetch(
       `https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lng}&zoom=18&addressdetails=1`,
@@ -23,6 +25,7 @@ export async function reverseGeocode(lat, lng) {
         headers: {
           'Accept-Language': 'en,bn',
         },
+        ...(controller ? { signal: controller.signal } : {}),
       }
     );
     if (res.ok) {
@@ -48,6 +51,8 @@ export async function reverseGeocode(lat, lng) {
     }
   } catch (err) {
     console.warn('Reverse geocoding notice:', err.message);
+  } finally {
+    if (timeoutId) clearTimeout(timeoutId);
   }
   return null;
 }
@@ -61,8 +66,13 @@ export function useGeolocation() {
 
   // 1. Fetch approximate location via IP only as initial seed if nothing else is available
   const fetchIPLocation = useCallback(async () => {
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timeoutId = controller ? setTimeout(() => controller.abort(), 4500) : null;
     try {
-      const res = await fetch('https://freeipapi.com/api/json');
+      const res = await fetch(
+        'https://freeipapi.com/api/json',
+        controller ? { signal: controller.signal } : undefined
+      );
       if (res.ok) {
         const data = await res.json();
         if (data && typeof data.latitude === 'number' && typeof data.longitude === 'number') {
@@ -95,6 +105,8 @@ export function useGeolocation() {
       }
     } catch (e) {
       console.warn('IP geolocation notice:', e?.message || e);
+    } finally {
+      if (timeoutId) clearTimeout(timeoutId);
     }
     return DEFAULT_FALLBACK;
   }, []);
@@ -116,6 +128,7 @@ export function useGeolocation() {
               setLocation(parsed);
               savedFallback = parsed;
               if (parsed.source === 'manual-pin') {
+                setLoading(false);
                 return parsed;
               }
             }
@@ -125,6 +138,7 @@ export function useGeolocation() {
 
       if (!navigator.geolocation) {
         setError('Geolocation is not supported by your browser.');
+        setLoading(false);
         const ipLoc = await fetchIPLocation();
         return ipLoc;
       }
@@ -133,84 +147,118 @@ export function useGeolocation() {
       setError(null);
 
       return new Promise((resolve) => {
-        // Strategy A: High-accuracy GPS with 12s timeout and fresh reading (maximumAge: 0)
-        navigator.geolocation.getCurrentPosition(
-          async (pos) => {
-            hasDetectedRef.current = true;
-            const lat = pos.coords.latitude;
-            const lng = pos.coords.longitude;
+        let settled = false;
+        const finish = (result) => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(safetyTimer);
+          setLoading(false);
+          resolve(result);
+        };
 
-            // Reverse geocode to get real neighborhood/area name
-            const areaName = await reverseGeocode(lat, lng);
+        // Hard safety guard so UI locating spinner never hangs indefinitely if browser geolocation stalls
+        const safetyTimer = setTimeout(async () => {
+          if (settled) return;
+          setError('Location lookup timed out. Using fallback location.');
+          if (!savedFallback) {
+            const ipLoc = await fetchIPLocation();
+            finish(ipLoc);
+          } else {
+            finish(savedFallback);
+          }
+        }, 22000);
 
-            const gpsLoc = {
-              lat,
-              lng,
-              accuracy: pos.coords.accuracy,
-              speed: pos.coords.speed,
-              heading: pos.coords.heading,
-              source: 'device-gps',
-              label: areaName || 'Exact Live Device Location (GPS)',
-            };
-
-            setLocation(gpsLoc);
-            setLoading(false);
-            setError(null);
-            setPermissionState('granted');
-            try {
-              localStorage.setItem('user_last_location', JSON.stringify(gpsLoc));
-            } catch {}
-            resolve(gpsLoc);
-          },
-          (err) => {
-            console.warn('High accuracy GPS error/timeout, trying WiFi/network fallback:', err.message);
-
-            // Strategy B: Fallback to low-accuracy / WiFi / network triangulation
-            navigator.geolocation.getCurrentPosition(
-              async (pos) => {
+        try {
+          // Strategy A: High-accuracy GPS with 12s timeout and fresh reading (maximumAge: 0)
+          navigator.geolocation.getCurrentPosition(
+            async (pos) => {
+              try {
                 hasDetectedRef.current = true;
                 const lat = pos.coords.latitude;
                 const lng = pos.coords.longitude;
 
+                // Reverse geocode to get real neighborhood/area name
                 const areaName = await reverseGeocode(lat, lng);
 
-                const wifiLoc = {
+                const gpsLoc = {
                   lat,
                   lng,
                   accuracy: pos.coords.accuracy,
-                  source: 'device-wifi',
-                  label: areaName || 'Exact Device Location (WiFi / Network)',
+                  speed: pos.coords.speed,
+                  heading: pos.coords.heading,
+                  source: 'device-gps',
+                  label: areaName || 'Exact Live Device Location (GPS)',
                 };
 
-                setLocation(wifiLoc);
-                setLoading(false);
+                setLocation(gpsLoc);
                 setError(null);
                 setPermissionState('granted');
                 try {
-                  localStorage.setItem('user_last_location', JSON.stringify(wifiLoc));
+                  localStorage.setItem('user_last_location', JSON.stringify(gpsLoc));
                 } catch {}
-                resolve(wifiLoc);
-              },
-              async (fallbackErr) => {
-                setLoading(false);
-                if (err.code === 1 || fallbackErr.code === 1) {
-                  setPermissionState('denied');
-                  setError('Location permission denied in browser. Click anywhere on map to set your location.');
-                } else {
-                  setError('GPS unavailable on this device. Using network location or select an area.');
-                }
-                if (!savedFallback) {
-                  const ipLoc = await fetchIPLocation();
-                  resolve(ipLoc);
-                } else {
-                  resolve(savedFallback);
-                }
-              },
-              { enableHighAccuracy: false, timeout: 8000, maximumAge: 0 }
-            );
-          },
-          { enableHighAccuracy: true, timeout: 12000, maximumAge: 0 }
-        );
+                finish(gpsLoc);
+              } catch {
+                finish(savedFallback || DEFAULT_FALLBACK);
+              }
+            },
+            (err) => {
+              console.warn('High accuracy GPS error/timeout, trying WiFi/network fallback:', err.message);
+
+              try {
+                // Strategy B: Fallback to low-accuracy / WiFi / network triangulation
+                navigator.geolocation.getCurrentPosition(
+                  async (pos) => {
+                    try {
+                      hasDetectedRef.current = true;
+                      const lat = pos.coords.latitude;
+                      const lng = pos.coords.longitude;
+
+                      const areaName = await reverseGeocode(lat, lng);
+
+                      const wifiLoc = {
+                        lat,
+                        lng,
+                        accuracy: pos.coords.accuracy,
+                        source: 'device-wifi',
+                        label: areaName || 'Exact Device Location (WiFi / Network)',
+                      };
+
+                      setLocation(wifiLoc);
+                      setError(null);
+                      setPermissionState('granted');
+                      try {
+                        localStorage.setItem('user_last_location', JSON.stringify(wifiLoc));
+                      } catch {}
+                      finish(wifiLoc);
+                    } catch {
+                      finish(savedFallback || DEFAULT_FALLBACK);
+                    }
+                  },
+                  async (fallbackErr) => {
+                    if (err.code === 1 || fallbackErr.code === 1) {
+                      setPermissionState('denied');
+                      setError('Location permission denied in browser. Click anywhere on map to set your location.');
+                    } else {
+                      setError('GPS unavailable on this device. Using network location or select an area.');
+                    }
+                    if (!savedFallback) {
+                      const ipLoc = await fetchIPLocation();
+                      finish(ipLoc);
+                    } else {
+                      finish(savedFallback);
+                    }
+                  },
+                  { enableHighAccuracy: false, timeout: 8000, maximumAge: 0 }
+                );
+              } catch {
+                finish(savedFallback || DEFAULT_FALLBACK);
+              }
+            },
+            { enableHighAccuracy: true, timeout: 12000, maximumAge: 0 }
+          );
+        } catch {
+          finish(savedFallback || DEFAULT_FALLBACK);
+        }
       });
     },
     [fetchIPLocation]

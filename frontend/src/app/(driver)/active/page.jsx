@@ -542,26 +542,29 @@ export default function DriverActivePage() {
     const nextStatus = TRIP_STATUSES[currentIdx + 1];
     setUpdating(true);
     try {
-      await driverAPI.updateBookingStatus(tripIdParam, nextStatus);
-    } catch {}
-    setTrip((t) => ({ ...t, status: nextStatus }));
+      try {
+        await driverAPI.updateBookingStatus(tripIdParam, nextStatus);
+      } catch {}
+      setTrip((t) => ({ ...t, status: nextStatus }));
 
-    // Sync status + location atomically to Firebase RTDB & BroadcastChannel
-    await updateRequestStatus(tripIdParam, nextStatus);
-    const updatedLoc =
-      nextStatus === 'Heading to Hospital' && trip.userLocation
-        ? { ...activeLoc, lat: trip.userLocation.lat, lng: trip.userLocation.lng, speed: 40 }
-        : activeLoc;
-    if (nextStatus === 'Heading to Hospital' && trip.userLocation) {
-      setActiveLoc(updatedLoc);
-    }
-    broadcastLocation(updatedLoc, nextStatus, true);
+      // Sync status + location atomically to Firebase RTDB & BroadcastChannel
+      await updateRequestStatus(tripIdParam, nextStatus);
+      const updatedLoc =
+        nextStatus === 'Heading to Hospital' && trip.userLocation
+          ? { ...activeLoc, lat: trip.userLocation.lat, lng: trip.userLocation.lng, speed: 40 }
+          : activeLoc;
+      if (nextStatus === 'Heading to Hospital' && trip.userLocation) {
+        setActiveLoc(updatedLoc);
+      }
+      broadcastLocation(updatedLoc, nextStatus, true);
 
-    if (nextStatus === 'Completed') {
-      setCompleted(true);
-      completeOrCancelTrip(tripIdParam, 'completed');
+      if (nextStatus === 'Completed') {
+        setCompleted(true);
+        await completeOrCancelTrip(tripIdParam, 'completed');
+      }
+    } finally {
+      setUpdating(false);
     }
-    setUpdating(false);
   };
 
   const getActionLabel = () => {
