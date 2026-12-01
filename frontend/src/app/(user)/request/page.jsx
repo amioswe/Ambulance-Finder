@@ -65,6 +65,7 @@ export default function RequestPage() {
   const [scheduledTime, setScheduledTime] = useState('');
 
   const handleModeSwitch = (mode) => {
+    resetIdempotencyKey();
     setRequestMode(mode);
     if (mode === 'general') {
       setForm((p) => ({
@@ -123,6 +124,22 @@ export default function RequestPage() {
   const destinationRef = useRef(null);
 
   const searchDebounceRef = useRef(null);
+  const isSubmittingRef = useRef(false);
+  const idempotencyKeyRef = useRef(null);
+
+  const getOrCreateIdempotencyKey = () => {
+    if (!idempotencyKeyRef.current) {
+      idempotencyKeyRef.current =
+        typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+          ? crypto.randomUUID()
+          : `bk_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+    }
+    return idempotencyKeyRef.current;
+  };
+
+  const resetIdempotencyKey = () => {
+    idempotencyKeyRef.current = null;
+  };
 
   // Close hospital dropdown on outside click
   useEffect(() => {
@@ -136,6 +153,7 @@ export default function RequestPage() {
   }, []);
 
   const selectHospital = (hospital) => {
+    resetIdempotencyKey();
     if (!hospital) {
       setForm((p) => ({ ...p, destination: '' }));
     } else {
@@ -239,9 +257,12 @@ export default function RequestPage() {
 
   // Address search autocomplete debouncer
   const handleAddressInputChange = (e) => {
+    resetIdempotencyKey();
     const val = e.target.value;
     setForm((p) => ({ ...p, pickupLocation: val }));
-    if (errors.pickupLocation) setErrors((p) => ({ ...p, pickupLocation: '' }));
+    if (errors.pickupLocation || errors.submit) {
+      setErrors((p) => ({ ...p, pickupLocation: '', submit: '' }));
+    }
 
     if (searchDebounceRef.current) clearTimeout(searchDebounceRef.current);
 
@@ -270,6 +291,7 @@ export default function RequestPage() {
   };
 
   const selectSuggestion = (item) => {
+    resetIdempotencyKey();
     const clean = item.display_name?.split(',').slice(0, 3).join(', ') || item.display_name;
     const lat = Number(item.lat);
     const lng = Number(item.lon);
@@ -284,6 +306,7 @@ export default function RequestPage() {
   };
 
   const selectPreset = (preset) => {
+    resetIdempotencyKey();
     setForm((p) => ({ ...p, pickupLocation: preset.address }));
     setPickupCoords({ lat: preset.lat, lng: preset.lng });
     setSearchSuggestions([]);
@@ -347,6 +370,7 @@ export default function RequestPage() {
 
   // Map pin click handler
   const handleMapPin = (coords) => {
+    resetIdempotencyKey();
     setPickupCoords(coords);
     reverseGeocode(coords.lat, coords.lng);
     updatePatientLocation('active_trip', {
@@ -368,14 +392,25 @@ export default function RequestPage() {
 
   const handleChange = (e) => {
     const { name, value } = e.target;
+    resetIdempotencyKey();
     setForm((p) => ({ ...p, [name]: value }));
-    if (errors[name]) setErrors((p) => ({ ...p, [name]: '' }));
+    if (errors[name] || errors.submit) {
+      setErrors((p) => ({ ...p, [name]: '', submit: '' }));
+    }
   };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+
+    // Synchronous lock prevents rapid double-clicks / Enter presses before React state flushes
+    if (isSubmittingRef.current || loading || submitted) return;
     if (!validate()) return;
+
+    isSubmittingRef.current = true;
     setLoading(true);
+    setErrors((prev) => ({ ...prev, submit: '' }));
+
+    const idempotencyKey = getOrCreateIdempotencyKey();
 
     // Resolve destination hospital: either specifically matched or the closest auto-triage hospital
     const targetHosp = matchedHospital || nearbyHospitals[0] || null;
@@ -394,7 +429,7 @@ export default function RequestPage() {
         lat: destLat,
         lng: destLng,
       },
-      patientName: form.patientName,
+      patientName: form.patientName.trim(),
       emergencyType: form.emergencyType || (requestMode === 'general' ? 'general' : 'accident'),
       requestMode,
       priorityLevel: requestMode === 'emergency' ? 'critical' : 'standard',
@@ -402,12 +437,10 @@ export default function RequestPage() {
       scheduledTime: requestMode === 'general' && scheduleOption === 'scheduled' ? scheduledTime : null,
       notes: form.notes,
       ambulanceType: form.ambulanceType,
+      idempotencyKey,
     };
 
     const id = 'req_' + Date.now();
-    setBookingId(id);
-
-    // Cache the active booking in localStorage with exact chosen coordinates
     const activeBookingData = {
       id,
       status: 'Pending',
@@ -430,7 +463,7 @@ export default function RequestPage() {
         lat: destLat,
         lng: destLng,
       },
-      patientName: form.patientName,
+      patientName: form.patientName.trim(),
       emergencyType: form.emergencyType,
       requestMode,
       estimatedFare,
@@ -440,40 +473,73 @@ export default function RequestPage() {
     };
 
     try {
-      localStorage.setItem('user_last_location', JSON.stringify({
-        lat: pickupCoords.lat,
-        lng: pickupCoords.lng,
-        label: form.pickupLocation,
-        source: 'manual-pin',
-      }));
-      localStorage.setItem('current_active_booking', JSON.stringify(activeBookingData));
-      localStorage.setItem(`booking_${id}`, JSON.stringify(activeBookingData));
-    } catch {}
+      // 1. Submit to Backend DB first so duplicate/conflict errors abort cleanly before local/Firebase side effects
+      let resolvedId = id;
+      try {
+        const res = await bookingAPI.create(payload, {
+          headers: { 'Idempotency-Key': idempotencyKey },
+        });
+        const realId = res?.data?.booking?.id || res?.data?.id;
+        if (realId) {
+          resolvedId = String(realId);
+          activeBookingData.id = resolvedId;
+        }
+      } catch (backendErr) {
+        const status = backendErr?.response?.status;
+        if (status === 409) {
+          const errMsg =
+            backendErr.response?.data?.message ||
+            'Duplicate booking detected or selected ambulance is already booked.';
+          setErrors((prev) => ({
+            ...prev,
+            submit: errMsg,
+            ...(errMsg.toLowerCase().includes('ambulance') ? { ambulanceType: errMsg } : {}),
+          }));
+          return;
+        }
+        if (status && status >= 400 && status < 500) {
+          const errMsg =
+            backendErr.response?.data?.message || 'Unable to submit booking. Please verify your details.';
+          setErrors((prev) => ({ ...prev, submit: errMsg }));
+          return;
+        }
+        console.warn('[Backend booking] using local ID:', backendErr?.message);
+      }
 
-    try {
-      localStorage.setItem('last_emergency_booking', JSON.stringify({
-        id,
-        status: 'Pending',
-        pickupLat: pickupCoords.lat,
-        pickupLng: pickupCoords.lng,
-        pickupAddress: form.pickupLocation,
-        destination: destAddress,
-        destinationLat: destLat,
-        destinationLng: destLng,
-        patientName: form.patientName,
-        emergencyType: form.emergencyType,
-        requestMode,
-        estimatedFare,
-        ambulanceType: form.ambulanceType,
-        notes: form.notes,
-        phone: form.phone || '+880 1700-000000',
-      }));
-    } catch {}
+      setBookingId(resolvedId);
 
-    try {
-      // 1. Firebase write — non-blocking with 4s timeout so it never hangs the form
+      // Persist booking state locally only after backend acceptance (or offline fallback)
+      try {
+        localStorage.setItem('user_last_location', JSON.stringify({
+          lat: pickupCoords.lat,
+          lng: pickupCoords.lng,
+          label: form.pickupLocation,
+          source: 'manual-pin',
+        }));
+        localStorage.setItem('current_active_booking', JSON.stringify(activeBookingData));
+        localStorage.setItem(`booking_${resolvedId}`, JSON.stringify(activeBookingData));
+        localStorage.setItem('last_emergency_booking', JSON.stringify({
+          id: resolvedId,
+          status: 'Pending',
+          pickupLat: pickupCoords.lat,
+          pickupLng: pickupCoords.lng,
+          pickupAddress: form.pickupLocation,
+          destination: destAddress,
+          destinationLat: destLat,
+          destinationLng: destLng,
+          patientName: form.patientName.trim(),
+          emergencyType: form.emergencyType,
+          requestMode,
+          estimatedFare,
+          ambulanceType: form.ambulanceType,
+          notes: form.notes,
+          phone: form.phone || '+880 1700-000000',
+        }));
+      } catch {}
+
+      // 2. Firebase write — non-blocking with 4s timeout so it never hangs the form
       const firebasePayload = {
-        requestId: id,
+        requestId: resolvedId,
         pickup: {
           lat: pickupCoords.lat,
           lng: pickupCoords.lng,
@@ -486,7 +552,7 @@ export default function RequestPage() {
           hotline: targetHosp?.hotline || '',
         },
         patientDetails: {
-          name: form.patientName,
+          name: form.patientName.trim(),
           phone: form.phone || '+880 1700-000000',
           emergencyType: form.emergencyType || (requestMode === 'general' ? 'general' : 'accident'),
           requestMode,
@@ -498,7 +564,6 @@ export default function RequestPage() {
         },
       };
 
-      // Race Firebase write against 4-second timeout — winner takes all, loser is ignored
       Promise.race([
         createAmbulanceRequest(firebasePayload),
         new Promise((_, reject) =>
@@ -508,34 +573,16 @@ export default function RequestPage() {
         console.warn('[Firebase non-critical]', err.message);
       });
 
-      // 2. Backend DB booking — this is the real booking record
-      try {
-        const res = await bookingAPI.create(payload);
-        const realId = res?.data?.booking?.id || res?.data?.id;
-        if (realId) {
-          const stringId = String(realId);
-          setBookingId(stringId);
-          activeBookingData.id = stringId;
-          try {
-            localStorage.setItem('current_active_booking', JSON.stringify(activeBookingData));
-            localStorage.setItem(`booking_${stringId}`, JSON.stringify(activeBookingData));
-          } catch {}
-        }
-      } catch (backendErr) {
-        if (backendErr?.response?.status === 409) {
-          const errMsg = backendErr.response?.data?.message || 'Selected ambulance is currently busy or already booked. Please choose another ambulance.';
-          setErrors((prev) => ({ ...prev, ambulanceType: errMsg }));
-          setLoading(false);
-          return;
-        }
-        console.warn('[Backend booking] using local ID:', backendErr?.message);
-      }
-
+      resetIdempotencyKey();
       setSubmitted(true);
     } catch (err) {
       console.warn('Booking submit error:', err);
-      setSubmitted(true);
+      setErrors((prev) => ({
+        ...prev,
+        submit: 'Unexpected error submitting booking. Please try again.',
+      }));
     } finally {
+      isSubmittingRef.current = false;
       setLoading(false);
     }
   };
@@ -576,7 +623,9 @@ export default function RequestPage() {
                 variant="secondary"
                 fullWidth
                 onClick={() => {
+                  resetIdempotencyKey();
                   setSubmitted(false);
+                  setErrors({});
                   setForm({ patientName: '', emergencyType: '', pickupLocation: '', destination: '', notes: '', ambulanceType: 'Basic' });
                 }}
               >
@@ -1252,18 +1301,31 @@ export default function RequestPage() {
                     </div>
                   </div>
 
+                  {/* Submission / Duplicate Error Alert */}
+                  {errors.submit && (
+                    <div
+                      role="alert"
+                      className="p-3 rounded-xl bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-800 text-xs font-semibold text-red-700 dark:text-red-300"
+                    >
+                      {errors.submit}
+                    </div>
+                  )}
+
                   {/* Primary Dispatch CTA */}
                   <button
                     type="submit"
-                    disabled={loading}
-                    className={`w-full py-4 px-4 rounded-2xl font-extrabold text-sm text-white shadow-xl transition-all cursor-pointer active:scale-[0.98] flex items-center justify-center gap-2 ${
+                    disabled={loading || submitted}
+                    className={`w-full py-4 px-4 rounded-2xl font-extrabold text-sm text-white shadow-xl transition-all cursor-pointer active:scale-[0.98] disabled:opacity-70 disabled:cursor-not-allowed flex items-center justify-center gap-2 ${
                       requestMode === 'emergency'
                         ? 'bg-gradient-to-r from-rose-600 via-red-600 to-rose-700 hover:from-rose-500 hover:to-red-600 shadow-rose-600/30'
                         : 'bg-gradient-to-r from-blue-600 via-indigo-600 to-blue-700 hover:from-blue-500 hover:to-indigo-600 shadow-blue-600/30'
                     }`}
                   >
                     {loading ? (
-                      <div className="w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                      <>
+                        <div className="w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                        <span>Submitting Request...</span>
+                      </>
                     ) : (
                       <>
                         <span>{requestMode === 'emergency' ? '🚨 Dispatch Ambulance Now' : '🏥 Confirm Medical Transfer'}</span>

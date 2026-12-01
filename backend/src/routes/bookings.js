@@ -35,6 +35,11 @@ router.post(
     body('emergencyType')
       .isIn(['accident', 'cardiac', 'respiratory', 'general', 'trauma', 'maternity'])
       .withMessage('Valid emergency type is required'),
+    body('idempotencyKey')
+      .optional({ nullable: true })
+      .isString()
+      .isLength({ max: 128 })
+      .withMessage('idempotencyKey must be a string up to 128 characters'),
   ],
   validate,
   createBooking

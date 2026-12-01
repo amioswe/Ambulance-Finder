@@ -74,7 +74,7 @@ export const userAPI = {
 
 // Booking endpoints
 export const bookingAPI = {
-  create: (data) => api.post('/bookings', data),
+  create: (data, config = {}) => api.post('/bookings', data, config),
   getAll: (params) => api.get('/bookings', { params }),
   getById: (id) => api.get(`/bookings/${id}`),
   cancel: (id) => api.patch(`/bookings/${id}/cancel`),
