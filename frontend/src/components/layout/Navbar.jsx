@@ -71,6 +71,19 @@ export default function Navbar({ title = 'AmbulanceFinder' }) {
     router.push('/login');
   };
 
+  const closeMobileMenu = () => setMobileMenuOpen(false);
+
+  // Automatically close mobile menu if viewport expands to desktop size (>= 768px)
+  useEffect(() => {
+    const handleResize = () => {
+      if (window.innerWidth >= 768) {
+        setMobileMenuOpen(false);
+      }
+    };
+    window.addEventListener('resize', handleResize);
+    return () => window.removeEventListener('resize', handleResize);
+  }, []);
+
   const initials = user?.name
     ? user.name
         .split(' ')
@@ -125,7 +138,7 @@ export default function Navbar({ title = 'AmbulanceFinder' }) {
   return (
     <>
       <nav
-        className="sticky top-0 z-40 backdrop-blur-xl"
+        className="sticky top-0 z-50 backdrop-blur-xl"
         style={{
           background: 'var(--nav-bg)',
           borderBottom: '1px solid var(--nav-border)',
@@ -136,6 +149,7 @@ export default function Navbar({ title = 'AmbulanceFinder' }) {
           {/* Logo — Always navigates to '/' */}
           <Link
             href="/"
+            onClick={closeMobileMenu}
             className="flex items-center gap-2 group shrink-0 cursor-pointer"
             title="Go to Home Page"
           >
@@ -335,13 +349,18 @@ export default function Navbar({ title = 'AmbulanceFinder' }) {
           {/* Backdrop Overlay with blur */}
           <div
             className="fixed inset-0 top-16 bg-slate-950/50 backdrop-blur-sm transition-opacity duration-300 animate-in fade-in"
-            onClick={() => setMobileMenuOpen(false)}
+            onClick={closeMobileMenu}
             aria-hidden="true"
           />
 
           {/* Drawer Sheet */}
           <div
             ref={menuRef}
+            onClick={(e) => {
+              if (e.target.closest('a')) {
+                closeMobileMenu();
+              }
+            }}
             className="relative w-full max-h-[calc(100vh-4.5rem)] overflow-y-auto border-b shadow-2xl transition-all duration-300 ease-out animate-in slide-in-from-top-4"
             style={{
               background: 'var(--surface)',
@@ -498,6 +517,7 @@ export default function Navbar({ title = 'AmbulanceFinder' }) {
                 </div>
                 <a
                   href="tel:999"
+                  onClick={closeMobileMenu}
                   className="font-bold text-rose-600 dark:text-rose-400 hover:underline px-2 py-1 rounded bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900/40"
                 >
                   Dial 999

@@ -252,6 +252,26 @@ export default function LandingPage() {
     return () => window.removeEventListener('scroll', onScroll);
   }, []);
 
+  useEffect(() => {
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') setMobileMenuOpen(false);
+    };
+    const onHashChange = () => setMobileMenuOpen(false);
+    const onResize = () => {
+      if (window.innerWidth >= 1024) setMobileMenuOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('hashchange', onHashChange);
+    window.addEventListener('resize', onResize);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('hashchange', onHashChange);
+      window.removeEventListener('resize', onResize);
+    };
+  }, []);
+
+  const closeMobileMenu = () => setMobileMenuOpen(false);
+
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 selection:bg-rose-600 selection:text-white font-sans antialiased">
 
@@ -300,7 +320,7 @@ export default function LandingPage() {
           }`}
       >
         <div className="max-w-7xl mx-auto px-4 sm:px-6 h-18 flex items-center justify-between">
-          <Link href="/" className="flex items-center gap-3 group">
+          <Link href="/" onClick={closeMobileMenu} className="flex items-center gap-3 group">
             <div className="w-11 h-11 rounded-2xl bg-gradient-to-tr from-rose-600 to-rose-500 text-white flex items-center justify-center shadow-lg shadow-rose-600/25 group-hover:scale-105 transition-transform">
               <Siren size={24} className="animate-pulse" />
             </div>
@@ -338,6 +358,7 @@ export default function LandingPage() {
             <ThemeToggle />
             <Link
               href="/login"
+              onClick={closeMobileMenu}
               className="inline-flex text-xs sm:text-sm font-bold px-3.5 sm:px-4 py-2 sm:py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
             >
               Sign In
@@ -348,67 +369,83 @@ export default function LandingPage() {
               onClick={() => setMobileMenuOpen((prev) => !prev)}
               className="lg:hidden p-2 rounded-xl text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors focus:outline-none"
               aria-label={mobileMenuOpen ? 'Close menu' : 'Open menu'}
+              aria-expanded={mobileMenuOpen}
             >
               {mobileMenuOpen ? <X size={22} className="text-rose-600" /> : <Menu size={22} />}
             </button>
           </div>
         </div>
 
-        {/* Mobile Navigation Drawer */}
+        {/* Mobile Navigation Drawer & Backdrop */}
         {mobileMenuOpen && (
-          <div className="lg:hidden border-t border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl animate-in slide-in-from-top-3 px-4 py-4 space-y-3 shadow-xl">
-            <nav className="flex flex-col space-y-1 text-sm font-semibold text-slate-700 dark:text-slate-200">
-              <a
-                href="#fleet"
-                onClick={() => setMobileMenuOpen(false)}
-                className="px-3 py-2 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors flex items-center justify-between"
-              >
-                <span>Fleet &amp; Equipment</span>
-                <ChevronRight size={15} className="text-slate-400" />
-              </a>
-              <a
-                href="#how-it-works"
-                onClick={() => setMobileMenuOpen(false)}
-                className="px-3 py-2 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors flex items-center justify-between"
-              >
-                <span>How Dispatch Works</span>
-                <ChevronRight size={15} className="text-slate-400" />
-              </a>
-              <a
-                href="#hospitals"
-                onClick={() => setMobileMenuOpen(false)}
-                className="px-3 py-2 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors flex items-center justify-between"
-              >
-                <span>Hospital Network</span>
-                <ChevronRight size={15} className="text-slate-400" />
-              </a>
-              <a
-                href="#faqs"
-                onClick={() => setMobileMenuOpen(false)}
-                className="px-3 py-2 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors flex items-center justify-between"
-              >
-                <span>Frequently Asked Questions</span>
-                <ChevronRight size={15} className="text-slate-400" />
-              </a>
-            </nav>
+          <>
+            <div
+              className="fixed inset-0 top-[4.5rem] bg-slate-950/40 backdrop-blur-xs lg:hidden z-40"
+              onClick={closeMobileMenu}
+              aria-hidden="true"
+            />
+            <div
+              onClick={(e) => {
+                if (e.target.closest('a')) {
+                  closeMobileMenu();
+                }
+              }}
+              className="lg:hidden absolute left-0 right-0 top-full z-50 border-t border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl animate-in slide-in-from-top-3 px-4 py-4 space-y-3 shadow-xl"
+            >
+              <nav className="flex flex-col space-y-1 text-sm font-semibold text-slate-700 dark:text-slate-200">
+                <a
+                  href="#fleet"
+                  onClick={closeMobileMenu}
+                  className="px-3 py-2 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors flex items-center justify-between"
+                >
+                  <span>Fleet &amp; Equipment</span>
+                  <ChevronRight size={15} className="text-slate-400" />
+                </a>
+                <a
+                  href="#how-it-works"
+                  onClick={closeMobileMenu}
+                  className="px-3 py-2 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors flex items-center justify-between"
+                >
+                  <span>How Dispatch Works</span>
+                  <ChevronRight size={15} className="text-slate-400" />
+                </a>
+                <a
+                  href="#hospitals"
+                  onClick={closeMobileMenu}
+                  className="px-3 py-2 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors flex items-center justify-between"
+                >
+                  <span>Hospital Network</span>
+                  <ChevronRight size={15} className="text-slate-400" />
+                </a>
+                <a
+                  href="#faqs"
+                  onClick={closeMobileMenu}
+                  className="px-3 py-2 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors flex items-center justify-between"
+                >
+                  <span>Frequently Asked Questions</span>
+                  <ChevronRight size={15} className="text-slate-400" />
+                </a>
+              </nav>
 
-            <div className="pt-2 border-t border-slate-200 dark:border-slate-800 space-y-2">
-              <Link
-                href="/request"
-                onClick={() => setMobileMenuOpen(false)}
-                className="flex items-center justify-center gap-2 w-full py-2.5 px-4 rounded-xl bg-gradient-to-r from-rose-600 to-rose-500 text-white font-bold text-sm shadow-md shadow-rose-600/25"
-              >
-                <span>🚑 Request Ambulance Now</span>
-              </Link>
-              <a
-                href="tel:999"
-                className="flex items-center justify-center gap-2 w-full py-2 px-4 rounded-xl border border-rose-200 dark:border-rose-900/50 text-rose-700 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/40 text-xs font-bold"
-              >
-                <PhoneCall size={14} className="text-rose-600 animate-pulse" />
-                <span>Emergency Hotline: Call 999</span>
-              </a>
+              <div className="pt-2 border-t border-slate-200 dark:border-slate-800 space-y-2">
+                <Link
+                  href="/request"
+                  onClick={closeMobileMenu}
+                  className="flex items-center justify-center gap-2 w-full py-2.5 px-4 rounded-xl bg-gradient-to-r from-rose-600 to-rose-500 text-white font-bold text-sm shadow-md shadow-rose-600/25"
+                >
+                  <span>🚑 Request Ambulance Now</span>
+                </Link>
+                <a
+                  href="tel:999"
+                  onClick={closeMobileMenu}
+                  className="flex items-center justify-center gap-2 w-full py-2 px-4 rounded-xl border border-rose-200 dark:border-rose-900/50 text-rose-700 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/40 text-xs font-bold"
+                >
+                  <PhoneCall size={14} className="text-rose-600 animate-pulse" />
+                  <span>Emergency Hotline: Call 999</span>
+                </a>
+              </div>
             </div>
-          </div>
+          </>
         )}
       </header>
 
