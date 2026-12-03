@@ -364,10 +364,9 @@ export default function HomePage() {
           />
         </div>
 
-        {/* ── High-Priority Floating Controls (Over Leaflet Map z-[1000]) ── */}
+        {/* ── Floating Map Controls (Clean Top-Left HUD, below Navbar/Dropdown z-[2000]) ── */}
         <div
-          className="absolute top-4 left-4 right-4 z-30 pointer-events-none flex flex-col gap-2 max-w-xl mx-auto"
-          style={{ zIndex: 1000 }}
+          className="absolute top-3 left-3 right-3 sm:right-auto sm:w-[430px] z-[500] pointer-events-none flex flex-col gap-2"
         >
           {/* Top Bar: Place / Street / Ambulance Search + Status Pill */}
           <div className="flex items-center gap-2 pointer-events-auto">

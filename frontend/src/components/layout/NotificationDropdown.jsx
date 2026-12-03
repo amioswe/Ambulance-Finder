@@ -280,11 +280,9 @@ export default function NotificationDropdown({ user }) {
       {/* Dropdown Panel */}
       {isOpen && (
         <div
-          className="absolute right-0 mt-2 w-[340px] sm:w-[400px] rounded-2xl shadow-2xl border overflow-hidden z-50 animate-in fade-in slide-in-from-top-2 duration-200"
+          className="absolute right-0 mt-2.5 w-[330px] sm:w-[390px] rounded-2xl shadow-2xl border overflow-hidden z-[2100] animate-in fade-in slide-in-from-top-2 duration-200 bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700"
           style={{
-            background: 'var(--surface)',
-            borderColor: 'var(--border)',
-            boxShadow: 'var(--shadow-lg)',
+            boxShadow: '0 24px 60px rgba(15, 23, 42, 0.25)',
           }}
         >
           {/* Header */}

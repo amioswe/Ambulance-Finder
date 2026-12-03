@@ -138,7 +138,7 @@ export default function Navbar({ title = 'AmbulanceFinder' }) {
   return (
     <>
       <nav
-        className="sticky top-0 z-50 backdrop-blur-xl"
+        className="sticky top-0 z-[2000] backdrop-blur-xl"
         style={{
           background: 'var(--nav-bg)',
           borderBottom: '1px solid var(--nav-border)',
@@ -345,7 +345,7 @@ export default function Navbar({ title = 'AmbulanceFinder' }) {
 
       {/* ─── Mobile Navigation Drawer & Backdrop ──────────────────────────── */}
       {mobileMenuOpen && (
-        <div className="fixed inset-0 top-16 z-40 md:hidden flex flex-col justify-start">
+        <div className="fixed inset-0 top-16 z-[1900] md:hidden flex flex-col justify-start">
           {/* Backdrop Overlay with blur */}
           <div
             className="fixed inset-0 top-16 bg-slate-950/50 backdrop-blur-sm transition-opacity duration-300 animate-in fade-in"

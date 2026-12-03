@@ -426,8 +426,11 @@ function MapFitBounds({ userLocation, driverLocation, hospitalLocation, route, p
   const map = useMap();
   const lastPhaseFitRef = useRef('');
 
-  // Fit bounds when phase, hospital, or route start/end changes — gives crisp street-level zoom ("kachakachi")
+  // Fit bounds ONLY during active navigation (route or selected destination hospital)
+  // On /home radar map (no route/hospital), MapCenterController frames cleanly at Zoom 14!
   useEffect(() => {
+    if ((!route || route.length < 2) && !hospitalLocation) return;
+
     const isHospital = phaseKey?.toLowerCase().includes('hospital');
     const routeEnd = route && route.length > 1 ? route[route.length - 1] : null;
     const fitKey = `${phaseKey}_${hospitalLocation?.id || ''}_${userLocation?.lat?.toFixed?.(3) || ''}_${routeEnd ? `${routeEnd[0]?.toFixed?.(3)}_${routeEnd[1]?.toFixed?.(3)}` : ''}_${route ? route.length : 0}`;
