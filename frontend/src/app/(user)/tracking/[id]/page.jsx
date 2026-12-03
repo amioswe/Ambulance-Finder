@@ -25,6 +25,7 @@ import {
   fetchRealNearbyHospitals,
   generateNearbyAmbulances,
 } from '@/lib/hospitalData';
+import { dispatchAlert } from '@/lib/notifications';
 import {
   Play,
   Pause,
@@ -624,6 +625,18 @@ export default function TrackingPage() {
             vehicleNumber,
           });
         } catch { }
+
+        // Trigger live SMS & Push Alert confirming ambulance dispatch
+        dispatchAlert({
+          channel: 'both',
+          type: 'enroute',
+          title: `🚑 Unit ${vehicleNumber} Dispatched!`,
+          message: `Driver ${driverName} (${amb.type || 'ALS'}) is en route (${amb.distance || 0.8} km away). Phone: ${driverPhone}.`,
+          recipientPhone: '+880 1700-000000',
+          bookingId: id || 'active_trip',
+          link: `/tracking/${id || 'active_trip'}`,
+          syncBackend: true,
+        });
       } finally {
         setDispatchingUnit(false);
       }
@@ -686,6 +699,16 @@ export default function TrackingPage() {
             status: 'Arrived',
             vehicleNumber: booking?.driver?.vehicle_number,
           });
+          dispatchAlert({
+            channel: 'both',
+            type: 'arrived',
+            title: '📍 Ambulance Arrived at Pickup!',
+            message: `Unit ${booking?.driver?.vehicle_number || 'DHA-4421'} is outside ${pickupAddress}. Ready to board for ${selectedHospital.shortName} ER.`,
+            recipientPhone: '+880 1700-000000',
+            bookingId: reqKey,
+            link: `/tracking/${reqKey}`,
+            syncBackend: true,
+          });
         } else {
           setBooking((prev) => ({ ...prev, status: 'Completed' }));
           setRoadStats({ distanceKm: '0.0', durationMin: 0 });
@@ -698,6 +721,16 @@ export default function TrackingPage() {
             heading: 0,
             status: 'Completed',
             vehicleNumber: booking?.driver?.vehicle_number,
+          });
+          dispatchAlert({
+            channel: 'both',
+            type: 'completed',
+            title: '✅ Arrived Safely at Hospital ER!',
+            message: `Patient delivered safely to ${selectedHospital.name} Emergency Room. Trip #${reqKey} completed.`,
+            recipientPhone: '+880 1700-000000',
+            bookingId: reqKey,
+            link: `/tracking/${reqKey}`,
+            syncBackend: true,
           });
         }
         return;

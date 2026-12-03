@@ -14,6 +14,7 @@ import Badge from '@/components/ui/Badge';
 import { driverAPI } from '@/lib/api';
 import { useSocket } from '@/hooks/useSocket';
 import { subscribeToPendingRequests, acceptAmbulanceRequest } from '@/lib/firebaseTracking';
+import { dispatchAlert } from '@/lib/notifications';
 
 export default function DriverDashboard() {
   const router = useRouter();
@@ -186,6 +187,19 @@ export default function DriverDashboard() {
 
       setActiveTrip(incomingRequest);
       setIncomingRequest(null);
+
+      // Fire live SMS & Push Alert confirming driver acceptance to patient & dashboard
+      dispatchAlert({
+        channel: 'both',
+        type: 'accepted',
+        title: '🚑 Driver Accepted SOS Request!',
+        message: `Tanvir Ahmed Tonmoy (Unit DHA-4421) accepted pickup for ${incomingRequest.patientName} at ${incomingRequest.pickupLocation}. ETA ~4 mins.`,
+        recipientPhone: incomingRequest.user?.phone || '+880 1700-000000',
+        bookingId: reqId,
+        link: `/tracking/${reqId}`,
+        syncBackend: false,
+      });
+
       router.push(`/active?id=${reqId}`);
     } finally {
       setAccepting(false);

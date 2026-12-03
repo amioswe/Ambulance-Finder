@@ -112,3 +112,12 @@ export const adminAPI = {
   getUsers: (params) => api.get('/admin/users', { params }),
   getReports: () => api.get('/admin/reports'),
 };
+
+// SMS & Push Notification endpoints
+export const notificationAPI = {
+  getAll: (params) => api.get('/notifications', { params }),
+  send: (data) => api.post('/notifications/send', data),
+  markAsRead: (id) => api.patch(`/notifications/${id}/read`),
+  markAllAsRead: () => api.patch('/notifications/read-all'),
+  remove: (id) => api.delete(`/notifications/${id}`),
+};

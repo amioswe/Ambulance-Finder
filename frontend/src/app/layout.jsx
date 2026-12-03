@@ -1,5 +1,6 @@
 import './globals.css';
 import { ThemeProvider } from '@/lib/ThemeContext';
+import LiveAlertToasts from '@/components/notifications/LiveAlertToasts';
 
 export const metadata = {
   title: 'AmbulanceFinder — Emergency Help, One Tap Away',
@@ -42,6 +43,7 @@ export default function RootLayout({ children }) {
       </head>
       <body className="antialiased">
         <ThemeProvider>
+          <LiveAlertToasts />
           {children}
         </ThemeProvider>
       </body>

@@ -1,6 +1,7 @@
 const { sequelize, Booking, Ambulance, Driver, User } = require('../models');
 const { Op } = require('sequelize');
 const { getPaginationParams } = require('../utils/pagination');
+const { notifyBookingCreated, notifyBookingStatusUpdated } = require('../services/notificationService');
 
 /**
  * Finite State Machine for valid booking status transitions:
@@ -272,7 +273,7 @@ const createBooking = async (req, res, next) => {
       ],
     });
 
-    // Notify drivers in the area via Socket.io
+    // Notify drivers in the area via Socket.io + trigger SMS & Push Alert notifications
     const io = req.app.get('io');
     if (io) {
       io.emit('booking:new', {
@@ -282,6 +283,9 @@ const createBooking = async (req, res, next) => {
         pickupLocation,
       });
     }
+    notifyBookingCreated(io, fullBooking).catch((err) =>
+      console.warn('[Notification hook createBooking]', err.message)
+    );
 
     return res.status(201).json({
       success: true,
@@ -589,7 +593,7 @@ const updateBookingStatus = async (req, res, next) => {
       ],
     });
 
-    // Emit real-time status update to booking room
+    // Emit real-time status update to booking room + dispatch SMS & Push Alert
     const io = req.app.get('io');
     if (io) {
       io.to(`booking-${booking.id}`).emit('booking:status', {
@@ -598,6 +602,9 @@ const updateBookingStatus = async (req, res, next) => {
         updatedAt: new Date().toISOString(),
       });
     }
+    notifyBookingStatusUpdated(io, updatedBooking, status || normalizedStatus).catch((err) =>
+      console.warn('[Notification hook updateBookingStatus]', err.message)
+    );
 
     return res.status(200).json({
       success: true,
@@ -705,6 +712,9 @@ const cancelBooking = async (req, res, next) => {
         updatedAt: new Date().toISOString(),
       });
     }
+    notifyBookingStatusUpdated(io, booking, 'cancelled').catch((err) =>
+      console.warn('[Notification hook cancelBooking]', err.message)
+    );
 
     return res.status(200).json({
       success: true,

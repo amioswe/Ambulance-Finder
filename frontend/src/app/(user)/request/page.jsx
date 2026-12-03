@@ -15,6 +15,7 @@ import AmbulanceTypeSelector, { getEstimatedFare, getFareBreakdown, normalizeAmb
 import { bookingAPI } from '@/lib/api';
 import { useGeolocation } from '@/hooks/useGeolocation';
 import { updatePatientLocation, createAmbulanceRequest } from '@/lib/firebaseTracking';
+import { dispatchAlert } from '@/lib/notifications';
 import { TOP_HOSPITALS, getNearbyHospitals } from '@/lib/hospitalData';
 export { TOP_HOSPITALS };
 import { generateNearbyAmbulances } from '../home/page';
@@ -611,6 +612,27 @@ export default function RequestPage() {
           phone: form.phone || '+880 1700-000000',
         }));
       } catch {}
+
+      // Dispatch instant SMS confirmation to patient + Urgent SOS Push Alert to nearby drivers
+      dispatchAlert({
+        channel: 'sms',
+        type: 'sos',
+        title: `SMS Confirmed: SOS #${resolvedId}`,
+        message: `Emergency request for ${form.patientName.trim()} (${form.ambulanceType}) at ${form.pickupLocation}. Alerting nearest ambulances now!`,
+        recipientPhone: form.phone || '+880 1700-000000',
+        bookingId: resolvedId,
+        link: `/tracking/${resolvedId}`,
+        syncBackend: false,
+      });
+      dispatchAlert({
+        channel: 'push',
+        type: 'sos',
+        title: `🚨 Urgent ${form.emergencyType || 'Emergency'} SOS Dispatched!`,
+        message: `Nearby ambulances alerted for ${form.patientName.trim()} at ${form.pickupLocation}. Destination: ${destAddress}.`,
+        bookingId: resolvedId,
+        link: `/tracking/${resolvedId}`,
+        syncBackend: false,
+      });
 
       // 2. Firebase write — non-blocking with 4s timeout so it never hangs the form
       const firebasePayload = {

@@ -8,6 +8,7 @@ const ambulanceRoutes = require('./routes/ambulances');
 const bookingRoutes = require('./routes/bookings');
 const driverRoutes = require('./routes/drivers');
 const adminRoutes = require('./routes/admin');
+const notificationRoutes = require('./routes/notifications');
 
 // Middleware imports
 const errorHandler = require('./middleware/errorHandler');
@@ -48,6 +49,7 @@ app.use('/api/bookings', bookingRoutes);
 app.use('/api/drivers', driverRoutes);
 app.use('/api/driver', driverRoutes);
 app.use('/api/admin', adminRoutes);
+app.use('/api/notifications', notificationRoutes);
 
 // ─── 404 Handler ──────────────────────────────────────────────────────────────
 app.use((req, res) => {
