@@ -2,28 +2,55 @@
   "rules": {
     "requests": {
       ".read": true,
-      ".write": true,
+      ".write": false,
       "$requestId": {
         ".read": true,
-        ".write": true
+        ".write": "newData.hasChildren(['status']) || !newData.exists()",
+        "status": {
+          ".validate": "newData.isString() && newData.val().length <= 40"
+        },
+        "userLat": {
+          ".validate": "newData.isNumber() && newData.val() >= -90 && newData.val() <= 90"
+        },
+        "userLng": {
+          ".validate": "newData.isNumber() && newData.val() >= -180 && newData.val() <= 180"
+        },
+        "driverLat": {
+          ".validate": "newData.isNumber() && newData.val() >= -90 && newData.val() <= 90"
+        },
+        "driverLng": {
+          ".validate": "newData.isNumber() && newData.val() >= -180 && newData.val() <= 180"
+        }
       }
     },
     "locations": {
-      ".read": true,
-      ".write": true,
+      ".read": false,
+      ".write": false,
       "$requestId": {
         ".read": "auth != null ? (root.child('requests/'+$requestId+'/userId').val() === auth.uid || root.child('requests/'+$requestId+'/driverId').val() === auth.uid) : true",
         "user": {
-          ".write": "auth != null ? root.child('requests/'+$requestId+'/userId').val() === auth.uid : true"
+          ".write": "auth != null ? root.child('requests/'+$requestId+'/userId').val() === auth.uid : true",
+          ".validate": "newData.hasChildren(['lat', 'lng']) && newData.child('lat').isNumber() && newData.child('lat').val() >= -90 && newData.child('lat').val() <= 90 && newData.child('lng').isNumber() && newData.child('lng').val() >= -180 && newData.child('lng').val() <= 180"
         },
         "driver": {
-          ".write": "auth != null ? root.child('requests/'+$requestId+'/driverId').val() === auth.uid : true"
+          ".write": "auth != null ? root.child('requests/'+$requestId+'/driverId').val() === auth.uid : true",
+          ".validate": "newData.hasChildren(['lat', 'lng']) && newData.child('lat').isNumber() && newData.child('lat').val() >= -90 && newData.child('lat').val() <= 90 && newData.child('lng').isNumber() && newData.child('lng').val() >= -180 && newData.child('lng').val() <= 180"
         }
       }
     },
     "live_tracking": {
-      ".read": true,
-      ".write": true
+      ".read": false,
+      ".write": false,
+      "$tripId": {
+        ".read": true,
+        ".write": true,
+        "lat": {
+          ".validate": "newData.isNumber() && newData.val() >= -90 && newData.val() <= 90"
+        },
+        "lng": {
+          ".validate": "newData.isNumber() && newData.val() >= -180 && newData.val() <= 180"
+        }
+      }
     }
   }
 }

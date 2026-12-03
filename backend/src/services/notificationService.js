@@ -131,10 +131,13 @@ async function sendSMS({
         createdAt: new Date().toISOString(),
       };
 
-  // 4. Emit live Socket.io SMS event for real-time SMS preview toast & notification center
+  // 4. Emit live Socket.io SMS event scoped to target user + admin dispatch (no PII leak)
   if (io) {
-    io.emit('notification:sms', payload);
-    io.emit('notification:new', payload);
+    const emitter = userId
+      ? io.to(`user-${userId}`).to('admin-dispatch')
+      : io.to('drivers-pool').to('admin-dispatch');
+    emitter.emit('notification:sms', payload);
+    emitter.emit('notification:new', payload);
   }
 
   return payload;
@@ -194,8 +197,11 @@ async function sendPushAlert({
       };
 
   if (io) {
-    io.emit('notification:push', payload);
-    io.emit('notification:new', payload);
+    const emitter = userId
+      ? io.to(`user-${userId}`).to('admin-dispatch')
+      : io.to('drivers-pool').to('admin-dispatch');
+    emitter.emit('notification:push', payload);
+    emitter.emit('notification:new', payload);
   }
 
   return payload;

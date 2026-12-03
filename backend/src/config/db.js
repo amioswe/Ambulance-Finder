@@ -2,6 +2,9 @@ const { Sequelize } = require('sequelize');
 const mysql = require('mysql2/promise');
 
 const DB_NAME = process.env.DB_NAME || 'ambulance_finder';
+if (!/^[a-zA-Z0-9_]+$/.test(DB_NAME)) {
+  throw new Error('Invalid DB_NAME environment variable: only alphanumeric characters and underscores are allowed.');
+}
 const DB_USER = process.env.DB_USER || 'root';
 const DB_PASSWORD = process.env.DB_PASSWORD || '';
 const DB_HOST = process.env.DB_HOST || 'localhost';

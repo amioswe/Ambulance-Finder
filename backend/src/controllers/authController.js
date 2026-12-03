@@ -26,9 +26,10 @@ const generateRefreshToken = (id) => {
  */
 const register = async (req, res, next) => {
   try {
-    const { name, email, phone, password, role } = req.body;
+    const { name, email, phone, password } = req.body;
+    const normalizedEmail = String(email || '').toLowerCase().trim();
 
-    const existingUser = await User.findOne({ where: { email } });
+    const existingUser = await User.findOne({ where: { email: normalizedEmail } });
     if (existingUser) {
       return res.status(409).json({
         success: false,
@@ -37,12 +38,14 @@ const register = async (req, res, next) => {
       });
     }
 
+    // Security: Always assign least-privilege 'user' role on public self-registration.
+    // Admin / driver roles can only be granted by an authenticated Admin.
     const user = await User.create({
       name,
-      email,
+      email: normalizedEmail,
       phone,
       password,
-      role: role && ['user', 'driver', 'admin'].includes(role) ? role : 'user',
+      role: 'user',
     });
 
     const accessToken = generateAccessToken(user.id, user.role);
@@ -256,27 +259,39 @@ const googleAuth = async (req, res, next) => {
     let googleUser = null;
 
     const idToken = credential || token;
+    let verifiedByGoogle = false;
 
     if (idToken) {
       try {
         // Verify with Google's public tokeninfo endpoint
-        const response = await fetch(`https://oauth2.googleapis.com/tokeninfo?id_token=${idToken}`);
+        const response = await fetch(
+          `https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(idToken)}`
+        );
         if (response.ok) {
           const payload = await response.json();
-          googleUser = {
-            googleId: payload.sub,
-            email: payload.email,
-            name: payload.name || payload.email?.split('@')[0] || 'Google User',
-            avatar: payload.picture,
-          };
+          const emailVerified = payload.email_verified === true || payload.email_verified === 'true';
+          const configuredClientId = process.env.GOOGLE_CLIENT_ID;
+          const isPlaceholderClientId =
+            !configuredClientId || configuredClientId.startsWith('your_google_client_id');
+
+          if (emailVerified && (isPlaceholderClientId || payload.aud === configuredClientId)) {
+            googleUser = {
+              googleId: payload.sub,
+              email: payload.email,
+              name: payload.name || payload.email?.split('@')[0] || 'Google User',
+              avatar: payload.picture,
+            };
+            verifiedByGoogle = true;
+          }
         }
       } catch (err) {
-        console.warn('Google token verification failed, checking payload fallback:', err.message);
+        console.warn('Google token verification failed:', err.message);
       }
     }
 
-    // Fallback: direct profile object if frontend handled decoding or mock demo
-    if (!googleUser && profile && profile.email) {
+    // Fallback: dev-only mock profile simulator (strictly disabled in production)
+    const isProduction = process.env.NODE_ENV === 'production';
+    if (!googleUser && !isProduction && profile && profile.email) {
       googleUser = {
         googleId: profile.googleId || profile.sub || `google_${Date.now()}`,
         email: profile.email,
@@ -286,9 +301,11 @@ const googleAuth = async (req, res, next) => {
     }
 
     if (!googleUser || !googleUser.email) {
-      return res.status(400).json({
+      return res.status(401).json({
         success: false,
-        message: 'Invalid Google authentication credentials or missing email',
+        message: isProduction
+          ? 'Valid verified Google ID token is required'
+          : 'Invalid Google authentication credentials or missing email',
         data: null,
       });
     }
@@ -305,6 +322,15 @@ const googleAuth = async (req, res, next) => {
         ],
       },
     });
+
+    // Security: Never allow unverified dev simulator to hijack privileged (admin/driver) accounts
+    if (user && !verifiedByGoogle && user.role !== 'user') {
+      return res.status(403).json({
+        success: false,
+        message: 'Privileged accounts cannot sign in via unverified Google profile simulation.',
+        data: null,
+      });
+    }
 
     if (user) {
       // Existing user — link googleId or update avatar if not present

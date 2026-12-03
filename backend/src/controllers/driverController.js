@@ -49,12 +49,15 @@ const getAllDrivers = async (req, res, next) => {
  */
 const getDriverById = async (req, res, next) => {
   try {
+    const userAttributes =
+      req.user.role === 'admin' ? ['id', 'name', 'email', 'phone'] : ['id', 'name', 'phone'];
+
     const driver = await Driver.findByPk(req.params.id, {
       include: [
         {
           model: User,
           as: 'user',
-          attributes: ['id', 'name', 'email', 'phone'],
+          attributes: userAttributes,
         },
         {
           model: Ambulance,

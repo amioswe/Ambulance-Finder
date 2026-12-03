@@ -273,10 +273,10 @@ const createBooking = async (req, res, next) => {
       ],
     });
 
-    // Notify drivers in the area via Socket.io + trigger SMS & Push Alert notifications
+    // Notify drivers & dispatch admins via room-scoped Socket.io + trigger SMS & Push Alert notifications
     const io = req.app.get('io');
     if (io) {
-      io.emit('booking:new', {
+      io.to('drivers-pool').to('admin-dispatch').emit('booking:new', {
         bookingId: booking.id,
         patientName,
         emergencyType,
@@ -707,7 +707,7 @@ const cancelBooking = async (req, res, next) => {
         status: 'cancelled',
         updatedAt: new Date().toISOString(),
       });
-      io.emit('booking:cancelled', {
+      io.to('drivers-pool').to('admin-dispatch').emit('booking:cancelled', {
         bookingId: booking.id,
         updatedAt: new Date().toISOString(),
       });

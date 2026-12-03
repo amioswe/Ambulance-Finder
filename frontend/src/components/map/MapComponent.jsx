@@ -28,6 +28,9 @@ export default function MapComponent({
   ambulances = [],
   onAmbulanceClick = null,
   route: customRoute = null,
+  completedRoute = null,
+  liveEtaBadge = null,
+  nextTurnBanner = null,
   phaseKey = '',
   height = '100%',
 }) {
@@ -48,6 +51,7 @@ export default function MapComponent({
           driverName: driverMeta?.driverName || 'Assigned Driver',
           type: driverMeta?.type || 'Advanced',
           speed: driverMeta?.speed ?? 38,
+          heading: driverMeta?.heading ?? null,
         }
       : null;
 
@@ -89,6 +93,9 @@ export default function MapComponent({
       ambulances={ambulances}
       onAmbulanceClick={onAmbulanceClick}
       route={route}
+      completedRoute={completedRoute}
+      liveEtaBadge={liveEtaBadge}
+      nextTurnBanner={nextTurnBanner}
       phaseKey={phaseKey}
       height={height}
       zoom={15}

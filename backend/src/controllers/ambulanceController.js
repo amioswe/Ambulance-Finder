@@ -74,14 +74,39 @@ const getNearbyAmbulances = async (req, res, next) => {
     const longitude = parseFloat(lng);
     const radiusInKm = parseFloat(radius);
 
-    // Haversine formula for distance in kilometers
+    if (
+      !Number.isFinite(latitude) ||
+      !Number.isFinite(longitude) ||
+      latitude < -90 ||
+      latitude > 90 ||
+      longitude < -180 ||
+      longitude > 180
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: 'Valid latitude (-90 to 90) and longitude (-180 to 180) are required',
+        data: null,
+      });
+    }
+
+    if (!Number.isFinite(radiusInKm) || radiusInKm <= 0 || radiusInKm > 500) {
+      return res.status(400).json({
+        success: false,
+        message: 'Radius must be a positive number up to 500 km',
+        data: null,
+      });
+    }
+
+    // Haversine formula for distance in kilometers (clamped to [-1, 1] to prevent acos domain errors)
     const distanceFormula = `(
       6371 * acos(
-        cos(radians(${latitude})) *
-        cos(radians(Ambulance.latitude)) *
-        cos(radians(Ambulance.longitude) - radians(${longitude})) +
-        sin(radians(${latitude})) *
-        sin(radians(Ambulance.latitude))
+        LEAST(1.0, GREATEST(-1.0,
+          cos(radians(${latitude})) *
+          cos(radians(Ambulance.latitude)) *
+          cos(radians(Ambulance.longitude) - radians(${longitude})) +
+          sin(radians(${latitude})) *
+          sin(radians(Ambulance.latitude))
+        ))
       )
     )`;
 
@@ -213,7 +238,16 @@ const createAmbulance = async (req, res, next) => {
   try {
     const { vehicleNumber, type, status, hospital, latitude, longitude, driverId } = req.body;
 
-    const existing = await Ambulance.findOne({ where: { vehicleNumber: vehicleNumber.toUpperCase() } });
+    if (!vehicleNumber || typeof vehicleNumber !== 'string' || !vehicleNumber.trim()) {
+      return res.status(400).json({
+        success: false,
+        message: 'Valid vehicleNumber is required',
+        data: null,
+      });
+    }
+
+    const normalizedVehicle = vehicleNumber.trim().toUpperCase();
+    const existing = await Ambulance.findOne({ where: { vehicleNumber: normalizedVehicle } });
     if (existing) {
       return res.status(409).json({
         success: false,
@@ -223,8 +257,8 @@ const createAmbulance = async (req, res, next) => {
     }
 
     const ambulance = await Ambulance.create({
-      vehicleNumber: vehicleNumber.toUpperCase(),
-      type,
+      vehicleNumber: normalizedVehicle,
+      type: type || 'Basic',
       status: status || 'available',
       hospital,
       latitude: latitude !== undefined ? latitude : 0,

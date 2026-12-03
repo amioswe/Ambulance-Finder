@@ -47,14 +47,19 @@ export const MAP_TILES = {
 // ── Dynamic Cached Icons with Emergency Visuals & Vehicle Plates ──
 const ambulanceIconCache = new Map();
 
-export const createAmbulanceIcon = (plate = 'AMB-01', type = 'Basic', isCompact = false) => {
+export const createAmbulanceIcon = (plate = 'AMB-01', type = 'Basic', isCompact = false, heading = null) => {
   if (typeof window === 'undefined') return null;
 
   const tagText = (plate && typeof plate === 'string' && plate.length > 0)
     ? (plate.length > 10 ? plate.slice(0, 10) : plate)
     : 'AMB-01';
   const typeStr = (type && typeof type === 'string') ? type.toLowerCase() : 'basic';
-  const cacheKey = `${tagText}_${typeStr}_${isCompact ? 'c' : 'f'}`;
+  // Quantize heading to 15-degree buckets so icon cache stays small & snappy
+  const headingBucket =
+    typeof heading === 'number' && Number.isFinite(heading)
+      ? ((Math.round(heading / 15) * 15) % 360 + 360) % 360
+      : null;
+  const cacheKey = `${tagText}_${typeStr}_${isCompact ? 'c' : 'f'}_${headingBucket ?? 'nh'}`;
 
   if (ambulanceIconCache.has(cacheKey)) {
     return ambulanceIconCache.get(cacheKey);
@@ -113,10 +118,45 @@ export const createAmbulanceIcon = (plate = 'AMB-01', type = 'Basic', isCompact 
     return icon;
   }
 
+  const headingArrowHtml =
+    headingBucket !== null
+      ? `<div style="
+          position: absolute;
+          inset: -6px;
+          transform: rotate(${headingBucket}deg);
+          pointer-events: none;
+          z-index: 4;
+        ">
+          <div style="
+            position: absolute;
+            top: -5px;
+            left: 50%;
+            transform: translateX(-50%);
+            width: 0;
+            height: 0;
+            border-left: 6px solid transparent;
+            border-right: 6px solid transparent;
+            border-bottom: 10px solid #DC2626;
+            filter: drop-shadow(0 1px 2px rgba(255,255,255,0.95));
+          "></div>
+        </div>`
+      : '';
+
   const icon = L.divIcon({
     className: 'custom-ambulance-icon',
     html: `
       <div style="position: relative; width: 48px; height: 48px; display: flex; align-items: center; justify-content: center;">
+        ${headingArrowHtml}
+        <!-- Soft Expanding Siren Halo -->
+        <div class="animate-radar-sweep" style="
+          position: absolute;
+          width: 48px;
+          height: 48px;
+          background: rgba(239, 68, 68, 0.24);
+          border-radius: 50%;
+          pointer-events: none;
+        "></div>
+
         <!-- Dual Alternating Emergency Strobe LED Beacons -->
         <div style="
           position: absolute;
@@ -506,13 +546,32 @@ function MapCenterController({ center, hasActiveRoute }) {
 }
 
 // ── Floating In-Map Controller Toolbar ──
-function MapControls({ driverLocation, userLocation, route, tileStyle, onTileChange, followDriver, onToggleFollow }) {
+function MapControls({
+  driverLocation,
+  userLocation,
+  hospitalLocation,
+  route,
+  tileStyle,
+  onTileChange,
+  followDriver,
+  onToggleFollow,
+}) {
   const map = useMap();
+
+  const handleZoomIn = () => map.zoomIn({ animate: true });
+  const handleZoomOut = () => map.zoomOut({ animate: true });
 
   const handleCenterUser = () => {
     if (followDriver) onToggleFollow?.(false);
     if (userLocation?.lat && userLocation?.lng) {
-      map.flyTo([userLocation.lat, userLocation.lng], 14, { animate: true, duration: 0.7 });
+      map.flyTo([userLocation.lat, userLocation.lng], 15, { animate: true, duration: 0.7 });
+    }
+  };
+
+  const handleCenterHospital = () => {
+    if (followDriver) onToggleFollow?.(false);
+    if (hospitalLocation?.lat && hospitalLocation?.lng) {
+      map.flyTo([hospitalLocation.lat, hospitalLocation.lng], 16, { animate: true, duration: 0.7 });
     }
   };
 
@@ -541,7 +600,29 @@ function MapControls({ driverLocation, userLocation, route, tileStyle, onTileCha
   const currentTile = MAP_TILES[tileStyle] || MAP_TILES.standard;
 
   return (
-    <div className="absolute bottom-4 right-3 z-[1000] flex flex-col gap-1.5 select-none pointer-events-auto">
+    <div className="absolute bottom-4 right-3 z-[1000] flex flex-col items-end gap-1.5 select-none pointer-events-auto">
+      {/* Compact +/- Zoom Controls */}
+      <div className="flex flex-col bg-white/95 dark:bg-slate-900/95 rounded-xl shadow-md border border-gray-200/90 dark:border-slate-700/90 overflow-hidden">
+        <button
+          type="button"
+          onClick={handleZoomIn}
+          className="w-8 h-7 flex items-center justify-center text-sm font-black text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 border-b border-gray-200/80 dark:border-slate-700/80 transition cursor-pointer"
+          title="Zoom In"
+          aria-label="Zoom In"
+        >
+          +
+        </button>
+        <button
+          type="button"
+          onClick={handleZoomOut}
+          className="w-8 h-7 flex items-center justify-center text-sm font-black text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer"
+          title="Zoom Out"
+          aria-label="Zoom Out"
+        >
+          −
+        </button>
+      </div>
+
       {/* Center on User / Patient Location */}
       {userLocation?.lat && userLocation?.lng && (
         <button
@@ -552,6 +633,19 @@ function MapControls({ driverLocation, userLocation, route, tileStyle, onTileCha
         >
           <span>📍</span>
           <span>My Location</span>
+        </button>
+      )}
+
+      {/* Quick Focus on Active Hospital ER */}
+      {hospitalLocation?.lat && hospitalLocation?.lng && (
+        <button
+          type="button"
+          onClick={handleCenterHospital}
+          className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-white/95 dark:bg-slate-900/95 text-emerald-700 dark:text-emerald-400 shadow-md border border-gray-200/90 dark:border-slate-700/90 hover:bg-emerald-50 dark:hover:bg-slate-800 transition-all active:scale-95 cursor-pointer"
+          title="Focus on Destination Hospital ER"
+        >
+          <span>🏥</span>
+          <span>Hospital ER</span>
         </button>
       )}
 
@@ -620,6 +714,9 @@ export default function MapView({
   driverLocation = null,
   hospitalLocation = null,
   route = null,
+  completedRoute = null,
+  liveEtaBadge = null,
+  nextTurnBanner = null,
   phaseKey = '',
   onAmbulanceClick = null,
   onHospitalClick = null,
@@ -677,37 +774,69 @@ export default function MapView({
 
   return (
     <div className={`relative rounded-2xl overflow-hidden ${className}`} style={{ height, width: '100%' }}>
-      {/* Dynamic Floating Navigation Route Badge (Phase-Aware) */}
+      {/* Dynamic Floating Navigation Route Badge + Live ETA Pill + Turn-by-Turn Cue */}
       {route && route.length > 1 && (
-        <div className="absolute top-3 left-3 z-[1000] bg-white/95 dark:bg-slate-900/95 backdrop-blur-md px-3.5 py-1.5 rounded-xl shadow-lg border border-gray-200/90 dark:border-slate-700/90 flex items-center gap-2 pointer-events-none text-xs font-semibold select-none max-w-[calc(100%-24px)]">
-          {isHospitalPhase ? (
-            <>
-              <div className="flex items-center gap-1.5 shrink-0">
-                <span className="w-5 h-5 rounded-full bg-rose-600 text-white flex items-center justify-center text-[10px] font-black shadow-xs">🚑</span>
-                <span className="text-gray-900 dark:text-gray-100 font-bold">{activePlate} (Patient Onboard)</span>
+        <div className="absolute top-3 left-3 z-[1000] flex flex-col gap-1.5 pointer-events-none select-none max-w-[calc(100%-24px)]">
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="bg-white/95 dark:bg-slate-900/95 backdrop-blur-md px-3.5 py-1.5 rounded-xl shadow-lg border border-gray-200/90 dark:border-slate-700/90 flex items-center gap-2 text-xs font-semibold max-w-full">
+              {isHospitalPhase ? (
+                <>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <span className="w-5 h-5 rounded-full bg-rose-600 text-white flex items-center justify-center text-[10px] font-black shadow-xs">🚑</span>
+                    <span className="text-gray-900 dark:text-gray-100 font-bold">{activePlate} (Patient Onboard)</span>
+                  </div>
+                  <span className="text-emerald-500 font-bold shrink-0">➔</span>
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <span className="w-5 h-5 rounded-full bg-emerald-600 text-white flex items-center justify-center text-[10px] font-black shadow-xs shrink-0">🏥</span>
+                    <span className="text-emerald-800 dark:text-emerald-300 font-bold truncate">
+                      {hospitalLocation?.shortName || hospitalLocation?.name || 'Hospital ER'}
+                    </span>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <span className="w-5 h-5 rounded-full bg-rose-600 text-white flex items-center justify-center text-[10px] font-black shadow-xs">🚑</span>
+                    <span className="text-gray-900 dark:text-gray-100 font-bold">{activePlate}</span>
+                  </div>
+                  <span className="text-blue-500 font-bold shrink-0">➔</span>
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <span className="w-5 h-5 rounded-full bg-blue-600 text-white flex items-center justify-center text-[10px] font-black shadow-xs shrink-0">📍</span>
+                    <span className="text-blue-700 dark:text-blue-300 font-bold truncate">
+                      {effectiveUserLoc?.label || 'Patient Pickup Point'}
+                    </span>
+                  </div>
+                </>
+              )}
+            </div>
+
+            {liveEtaBadge && (
+              <div
+                className={`px-3 py-1.5 rounded-xl shadow-lg text-xs font-extrabold text-white flex items-center gap-2 backdrop-blur-md border border-white/25 ${
+                  isHospitalPhase ? 'bg-emerald-600/95' : 'bg-rose-600/95'
+                }`}
+              >
+                <span className="w-2 h-2 rounded-full bg-white animate-pulse" />
+                <span>{liveEtaBadge.eta}</span>
+                {liveEtaBadge.distance && (
+                  <span className="text-white/85 font-semibold border-l border-white/30 pl-2">
+                    {liveEtaBadge.distance}
+                  </span>
+                )}
+                {typeof liveEtaBadge.speed === 'number' && liveEtaBadge.speed > 0 && (
+                  <span className="hidden sm:inline text-white/90 font-mono text-[11px] border-l border-white/30 pl-2">
+                    {liveEtaBadge.speed} km/h
+                  </span>
+                )}
               </div>
-              <span className="text-emerald-500 font-bold shrink-0">➔</span>
-              <div className="flex items-center gap-1.5 min-w-0">
-                <span className="w-5 h-5 rounded-full bg-emerald-600 text-white flex items-center justify-center text-[10px] font-black shadow-xs shrink-0">🏥</span>
-                <span className="text-emerald-800 dark:text-emerald-300 font-bold truncate">
-                  {hospitalLocation?.shortName || hospitalLocation?.name || 'Hospital ER'}
-                </span>
-              </div>
-            </>
-          ) : (
-            <>
-              <div className="flex items-center gap-1.5 shrink-0">
-                <span className="w-5 h-5 rounded-full bg-rose-600 text-white flex items-center justify-center text-[10px] font-black shadow-xs">🚑</span>
-                <span className="text-gray-900 dark:text-gray-100 font-bold">{activePlate}</span>
-              </div>
-              <span className="text-blue-500 font-bold shrink-0">➔</span>
-              <div className="flex items-center gap-1.5 min-w-0">
-                <span className="w-5 h-5 rounded-full bg-blue-600 text-white flex items-center justify-center text-[10px] font-black shadow-xs shrink-0">📍</span>
-                <span className="text-blue-700 dark:text-blue-300 font-bold truncate">
-                  {effectiveUserLoc?.label || 'Patient Pickup Point'}
-                </span>
-              </div>
-            </>
+            )}
+          </div>
+
+          {nextTurnBanner && (
+            <div className="self-start bg-slate-900/90 text-white backdrop-blur-md px-3 py-1.5 rounded-xl shadow-lg border border-white/15 flex items-center gap-2 text-[11px] font-bold max-w-[340px]">
+              <span className="text-emerald-400 shrink-0">🧭</span>
+              <span className="truncate">{nextTurnBanner}</span>
+            </div>
           )}
         </div>
       )}
@@ -746,6 +875,7 @@ export default function MapView({
         <MapControls
           driverLocation={driverLocation}
           userLocation={effectiveUserLoc}
+          hospitalLocation={hospitalLocation}
           route={route}
           tileStyle={tileStyle}
           onTileChange={setTileStyle}
@@ -754,6 +884,22 @@ export default function MapView({
         />
 
         {onLocationSelect && <MapClickHandler onLocationSelect={onLocationSelect} />}
+
+        {/* Completed Breadcrumb Trail Behind Active Ambulance */}
+        {completedRoute && completedRoute.length > 1 && (
+          <Polyline
+            key={`completed-${completedRoute.length}`}
+            positions={completedRoute}
+            pathOptions={{
+              color: '#64748B',
+              weight: 4,
+              opacity: 0.55,
+              dashArray: '4, 8',
+              lineCap: 'round',
+              lineJoin: 'round',
+            }}
+          />
+        )}
 
         {/* Professional Multi-Layer Turn-by-Turn Road Route */}
         {route && route.length > 1 && (
@@ -970,12 +1116,12 @@ export default function MapView({
           );
         })}
 
-        {/* Assigned Active Ambulance Live Marker (Top zIndex + 60fps Gliding) */}
+        {/* Assigned Active Ambulance Live Marker (Top zIndex + 60fps Gliding + Live Heading Arrow) */}
         {driverLocation && typeof driverLocation.lat === 'number' && typeof driverLocation.lng === 'number' && (
           <SmoothMarker
             position={[driverLocation.lat, driverLocation.lng]}
-            icon={createAmbulanceIcon(activePlate, activeType, false)}
-            duration={600}
+            icon={createAmbulanceIcon(activePlate, activeType, false, driverLocation.heading ?? null)}
+            duration={420}
             zIndexOffset={1000}
           >
             <Popup>

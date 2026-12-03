@@ -3,6 +3,7 @@ const router = express.Router();
 const { body, validationResult } = require('express-validator');
 const { register, login, googleAuth, refresh, getMe, logout } = require('../controllers/authController');
 const { protect } = require('../middleware/auth');
+const { authLimiter } = require('../middleware/security');
 
 /**
  * Validation result middleware
@@ -22,12 +23,13 @@ const validate = (req, res, next) => {
 // POST /api/auth/register
 router.post(
   '/register',
+  authLimiter,
   [
-    body('name').trim().notEmpty().withMessage('Name is required'),
+    body('name').trim().notEmpty().isLength({ max: 100 }).withMessage('Valid name is required'),
     body('email').isEmail().normalizeEmail().withMessage('Valid email is required'),
     body('password')
-      .isLength({ min: 6 })
-      .withMessage('Password must be at least 6 characters'),
+      .isLength({ min: 6, max: 128 })
+      .withMessage('Password must be between 6 and 128 characters'),
   ],
   validate,
   register
@@ -36,6 +38,7 @@ router.post(
 // POST /api/auth/login
 router.post(
   '/login',
+  authLimiter,
   [
     body('email').isEmail().normalizeEmail().withMessage('Valid email is required'),
     body('password').notEmpty().withMessage('Password is required'),
@@ -45,11 +48,12 @@ router.post(
 );
 
 // POST /api/auth/google
-router.post('/google', googleAuth);
+router.post('/google', authLimiter, googleAuth);
 
 // POST /api/auth/refresh
 router.post(
   '/refresh',
+  authLimiter,
   [body('refreshToken').notEmpty().withMessage('Refresh token is required')],
   validate,
   refresh

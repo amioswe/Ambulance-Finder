@@ -125,6 +125,18 @@ const markAsRead = async (req, res, next) => {
         data: null,
       });
     }
+
+    // Security: Prevent IDOR — user can only mark own notifications or global broadcasts as read
+    const isOwner = notif.userId !== null && String(notif.userId) === String(req.user.id);
+    const isBroadcast = notif.userId === null;
+    if (req.user.role !== 'admin' && !isOwner && !isBroadcast) {
+      return res.status(403).json({
+        success: false,
+        message: 'Access denied. You cannot modify another user\'s notification.',
+        data: null,
+      });
+    }
+
     notif.isRead = true;
     await notif.save();
 
@@ -165,14 +177,26 @@ const markAllAsRead = async (req, res, next) => {
  */
 const deleteNotification = async (req, res, next) => {
   try {
-    const deleted = await Notification.destroy({ where: { id: req.params.id } });
-    if (!deleted) {
+    const notif = await Notification.findByPk(req.params.id);
+    if (!notif) {
       return res.status(404).json({
         success: false,
         message: 'Notification not found',
         data: null,
       });
     }
+
+    // Security: Prevent IDOR — only the notification owner or an admin can delete it
+    const isOwner = notif.userId !== null && String(notif.userId) === String(req.user.id);
+    if (req.user.role !== 'admin' && !isOwner) {
+      return res.status(403).json({
+        success: false,
+        message: 'Access denied. You cannot delete this notification.',
+        data: null,
+      });
+    }
+
+    await notif.destroy();
     return res.status(200).json({
       success: true,
       message: 'Notification deleted',

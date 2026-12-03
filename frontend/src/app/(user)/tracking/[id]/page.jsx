@@ -8,6 +8,8 @@ import { useParams, useRouter } from 'next/navigation';
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { bookingAPI } from '@/lib/api';
+import { connectSocket } from '@/lib/socket';
+import { getToken } from '@/lib/auth';
 import {
   updateAmbulanceLocation,
   updateDestinationHospital,
@@ -43,6 +45,14 @@ import {
   EyeOff,
   ArrowRight,
   Clock,
+  Share2,
+  Check,
+  Volume2,
+  VolumeX,
+  Maximize2,
+  Minimize2,
+  HeartPulse,
+  Wifi,
 } from 'lucide-react';
 
 // Leaflet map — no SSR
@@ -77,6 +87,76 @@ function calcDistKm(lat1, lon1, lat2, lon2) {
     Math.sin(dLon / 2) *
     Math.sin(dLon / 2);
   return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+// Compass bearing in degrees (0..360) from point A -> point B
+function calcBearing(lat1, lon1, lat2, lon2) {
+  if (lat1 == null || lon1 == null || lat2 == null || lon2 == null) return 0;
+  const toRad = (d) => (d * Math.PI) / 180;
+  const toDeg = (r) => (r * 180) / Math.PI;
+  const y = Math.sin(toRad(lon2 - lon1)) * Math.cos(toRad(lat2));
+  const x =
+    Math.cos(toRad(lat1)) * Math.sin(toRad(lat2)) -
+    Math.sin(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.cos(toRad(lon2 - lon1));
+  return (toDeg(Math.atan2(y, x)) + 360) % 360;
+}
+
+// Contextual pre-arrival first-aid tips tailored to emergency type
+const PRE_ARRIVAL_TIPS = {
+  cardiac: {
+    label: 'Cardiac Emergency Protocol',
+    tips: [
+      'Keep the patient seated or half-reclining calmly; loosen tight collar or clothing.',
+      'Do not give food or heavy liquids; keep emergency medications (e.g., nitroglycerin) visible for paramedics.',
+      'Unlock the main gate/elevator and assign someone to wave the ambulance crew in.',
+    ],
+  },
+  accident: {
+    label: 'Road / Trauma Safety Protocol',
+    tips: [
+      'Do not move the patient’s neck or spine unless there is immediate fire or traffic danger.',
+      'Apply gentle, steady direct pressure with a clean cloth to any active external bleeding.',
+      'Keep bystanders clear so the stretcher team has an unobstructed path.',
+    ],
+  },
+  respiratory: {
+    label: 'Breathing Difficulty Protocol',
+    tips: [
+      'Sit the patient upright leaning slightly forward to ease airway expansion.',
+      'Keep windows open for fresh airflow and keep any prescribed inhaler ready.',
+      'Prepare ID, recent prescriptions, and keep the pickup entrance clear.',
+    ],
+  },
+  maternity: {
+    label: 'Maternity Emergency Protocol',
+    tips: [
+      'Keep the mother comfortable on her left side with pillows and calm, steady breathing.',
+      'Gather maternity records, blood group card, and hospital file for instant ER triage.',
+      'Keep entrance lighting on and phone ringer loud for the ambulance pilot.',
+    ],
+  },
+  trauma: {
+    label: 'Acute Trauma Protocol',
+    tips: [
+      'Keep the patient warm with a light blanket to help prevent shock.',
+      'Apply firm clean pressure to bleeding areas; avoid removing embedded objects.',
+      'Keep your phone line open for the paramedic team on approach.',
+    ],
+  },
+  general: {
+    label: 'Pre-Arrival Readiness Checklist',
+    tips: [
+      'Unlock main gate, turn on porch/entry lights, and clear driveway access.',
+      'Keep patient NID, current prescriptions, and medical history ready to hand over.',
+      'Stay near the pickup pin or have a family member meet the ambulance curbside.',
+    ],
+  },
+};
+
+function formatArrivalClock(minutes) {
+  if (minutes == null || isNaN(minutes)) return null;
+  const arrival = new Date(Date.now() + Math.max(1, minutes) * 60000);
+  return arrival.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 }
 
 function getSavedLastLocation() {
@@ -150,7 +230,19 @@ export default function TrackingPage() {
   const [showNearbyHospitalsOnMap, setShowNearbyHospitalsOnMap] = useState(true);
 
   const [roadRoute, setRoadRoute] = useState(null);
+  const [roadSteps, setRoadSteps] = useState([]);
+  const [routeProgressIdx, setRouteProgressIdx] = useState(0);
+  const [driverHeading, setDriverHeading] = useState(0);
   const [roadStats, setRoadStats] = useState({ distanceKm: null, durationMin: null });
+
+  // Enhanced Live Tracking UX controls (additive — zero existing controls removed)
+  const [simSpeed, setSimSpeed] = useState(1); // 1x | 2x | 3x
+  const simSpeedRef = useRef(1);
+  const [isMapExpanded, setIsMapExpanded] = useState(false);
+  const [voiceAlertsEnabled, setVoiceAlertsEnabled] = useState(false);
+  const [copiedLink, setCopiedLink] = useState(false);
+  const [socketConnected, setSocketConnected] = useState(false);
+  const lastSpokenRef = useRef('');
 
   // Live movement simulation state
   const [isSimulating, setIsSimulating] = useState(false);
@@ -158,6 +250,44 @@ export default function TrackingPage() {
   const simRouteIndexRef = useRef(0);
   const simRoutePointsRef = useRef([]);
   const lastRouteTargetRef = useRef('');
+
+  useEffect(() => {
+    simSpeedRef.current = simSpeed;
+  }, [simSpeed]);
+
+  // Optional Web Speech voice milestone announcer (never speaks unless user enables it)
+  const speakMilestone = useCallback(
+    (text) => {
+      if (!voiceAlertsEnabled || typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+      if (!text || lastSpokenRef.current === text) return;
+      lastSpokenRef.current = text;
+      try {
+        window.speechSynthesis.cancel();
+        const utter = new SpeechSynthesisUtterance(text);
+        utter.rate = 1.02;
+        utter.pitch = 1;
+        window.speechSynthesis.speak(utter);
+      } catch {}
+    },
+    [voiceAlertsEnabled]
+  );
+
+  const handleShareTrackingLink = async () => {
+    if (typeof window === 'undefined') return;
+    const shareUrl = window.location.href;
+    const shareTitle = `Live Emergency Ambulance Tracking — ${booking?.driver?.vehicle_number || 'AmbulanceFinder'}`;
+    try {
+      if (navigator.share) {
+        await navigator.share({ title: shareTitle, text: 'Track our emergency ambulance live:', url: shareUrl });
+        return;
+      }
+    } catch {}
+    try {
+      await navigator.clipboard.writeText(shareUrl);
+      setCopiedLink(true);
+      setTimeout(() => setCopiedLink(false), 2400);
+    } catch {}
+  };
 
   const [loading, setLoading] = useState(true);
   const [authError, setAuthError] = useState(null);
@@ -438,13 +568,70 @@ export default function TrackingPage() {
         }
       }
 
+      if (typeof driverData.heading === 'number') {
+        setDriverHeading(driverData.heading);
+      }
       setLiveStreamStatus({
         active: true,
-        source: `Live Driver GPS`,
+        source: socketConnected ? 'Firebase RTDB + Socket.IO' : 'Live Driver GPS (RTDB)',
         speed: driverData.speed ?? 38,
         lastUpdated: new Date(driverData.timestamp || Date.now()).toLocaleTimeString(),
       });
     });
+
+    // B2. Dual-channel Socket.IO subscription (joins authenticated booking room for backend pushes)
+    let socketCleanup = null;
+    if (typeof window !== 'undefined' && getToken() && reqKey && /^\d+$/.test(String(reqKey))) {
+      try {
+        const sock = connectSocket();
+        const numericId = Number(reqKey);
+
+        const handleConnect = () => {
+          setSocketConnected(true);
+          sock.emit('join:booking', { bookingId: numericId });
+        };
+        const handleDisconnect = () => setSocketConnected(false);
+
+        const handleSocketLocation = (payload) => {
+          const lat = payload?.location?.lat ?? payload?.lat;
+          const lng = payload?.location?.lng ?? payload?.lng;
+          if (typeof lat !== 'number' || typeof lng !== 'number') return;
+          setDriverPos((prev) => {
+            if (prev) setDriverHeading(calcBearing(prev.lat, prev.lng, lat, lng));
+            return { lat, lng };
+          });
+          setLiveStreamStatus({
+            active: true,
+            source: 'Socket.IO + Firebase RTDB',
+            speed: payload.speed ?? 38,
+            lastUpdated: new Date(payload.timestamp || Date.now()).toLocaleTimeString(),
+          });
+        };
+
+        const handleSocketStatus = (payload) => {
+          if (!payload?.status) return;
+          const next = normalizeStatus(payload.status);
+          setBooking((prev) => (prev ? { ...prev, status: next } : prev));
+          if (next === 'Heading to Hospital' || next === 'Completed') setTripPhase('hospital');
+        };
+
+        if (sock.connected) handleConnect();
+        sock.on('connect', handleConnect);
+        sock.on('disconnect', handleDisconnect);
+        sock.on('ambulance:location', handleSocketLocation);
+        sock.on('booking:status', handleSocketStatus);
+        sock.on('booking:status-change', handleSocketStatus);
+
+        socketCleanup = () => {
+          sock.emit('leave:booking', { bookingId: numericId });
+          sock.off('connect', handleConnect);
+          sock.off('disconnect', handleDisconnect);
+          sock.off('ambulance:location', handleSocketLocation);
+          sock.off('booking:status', handleSocketStatus);
+          sock.off('booking:status-change', handleSocketStatus);
+        };
+      } catch {}
+    }
 
     // C. Broadcast user's live GPS to locations/{id}/user (without overwriting booked pickup spot)
     let watchId = null;
@@ -461,6 +648,7 @@ export default function TrackingPage() {
     return () => {
       unsubRequest?.();
       unsubDriverLoc?.();
+      socketCleanup?.();
       if (watchId != null && navigator?.geolocation) {
         navigator.geolocation.clearWatch(watchId);
       }
@@ -473,7 +661,7 @@ export default function TrackingPage() {
     const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
     const timeoutId = controller ? setTimeout(() => controller.abort(), 5000) : null;
     try {
-      const url = `https://router.project-osrm.org/route/v1/driving/${startPt.lng},${startPt.lat};${endPt.lng},${endPt.lat}?overview=full&geometries=geojson`;
+      const url = `https://router.project-osrm.org/route/v1/driving/${startPt.lng},${startPt.lat};${endPt.lng},${endPt.lat}?overview=full&geometries=geojson&steps=true`;
       const res = await fetch(url, controller ? { signal: controller.signal } : undefined);
       if (res.ok) {
         const data = await res.json();
@@ -482,7 +670,28 @@ export default function TrackingPage() {
         if (coords.length > 1) {
           const leafletPoints = coords.map((c) => [c[1], c[0]]);
           setRoadRoute(leafletPoints);
+          setRouteProgressIdx(0);
           simRoutePointsRef.current = leafletPoints;
+          if (leafletPoints.length > 1) {
+            setDriverHeading(calcBearing(leafletPoints[0][0], leafletPoints[0][1], leafletPoints[1][0], leafletPoints[1][1]));
+          }
+
+          // Parse human-readable turn-by-turn street instructions
+          const rawSteps = route?.legs?.[0]?.steps || [];
+          const parsedSteps = rawSteps
+            .map((st) => {
+              const mod = st.maneuver?.modifier ? `${st.maneuver.modifier} ` : '';
+              const type = st.maneuver?.type || 'continue';
+              const road = st.name || 'main road';
+              const distM = Math.round(st.distance || 0);
+              const distLabel = distM >= 1000 ? `${(distM / 1000).toFixed(1)} km` : `${distM} m`;
+              if (type === 'arrive') return `Arrive at destination`;
+              if (type === 'depart') return `Head ${mod}on ${road} • ${distLabel}`;
+              return `${type.charAt(0).toUpperCase() + type.slice(1)} ${mod}onto ${road} • ${distLabel}`;
+            })
+            .filter(Boolean);
+          setRoadSteps(parsedSteps);
+
           setRoadStats({
             distanceKm: (route.distance / 1000).toFixed(1),
             durationMin: Math.max(1, Math.round(route.duration / 60)),
@@ -506,6 +715,8 @@ export default function TrackingPage() {
       ]);
     }
     setRoadRoute(directLine);
+    setRouteProgressIdx(0);
+    setRoadSteps(['Follow highlighted emergency corridor directly to destination']);
     simRoutePointsRef.current = directLine;
     const dist = calcDistKm(startPt.lat, startPt.lng, endPt.lat, endPt.lng) || 0.8;
     setRoadStats({
@@ -689,7 +900,9 @@ export default function TrackingPage() {
         if (tripPhase === 'pickup') {
           setBooking((prev) => ({ ...prev, status: 'Arrived' }));
           setRoadStats({ distanceKm: '0.0', durationMin: 0 });
+          setRouteProgressIdx(Math.max(0, (allPts?.length || 1) - 1));
           setDriverPos({ lat: patientPos.lat, lng: patientPos.lng });
+          speakMilestone(`Ambulance ${booking?.driver?.vehicle_number || ''} has arrived at your pickup location.`);
           updateRequestStatus(reqKey, 'Arrived');
           updateDriverLiveLocation(reqKey, {
             lat: patientPos.lat,
@@ -712,7 +925,9 @@ export default function TrackingPage() {
         } else {
           setBooking((prev) => ({ ...prev, status: 'Completed' }));
           setRoadStats({ distanceKm: '0.0', durationMin: 0 });
+          setRouteProgressIdx(Math.max(0, (allPts?.length || 1) - 1));
           setDriverPos({ lat: selectedHospital.lat, lng: selectedHospital.lng });
+          speakMilestone(`Patient arrived safely at ${selectedHospital.shortName} Emergency Room.`);
           updateRequestStatus(reqKey, 'Completed');
           updateDriverLiveLocation(reqKey, {
             lat: selectedHospital.lat,
@@ -736,14 +951,21 @@ export default function TrackingPage() {
         return;
       }
 
-      // Advance smoothly along real road polyline
-      const stepIncrement = allPts.length > 80 ? 2 : 1;
-      const nextIdx = Math.min(simRouteIndexRef.current + stepIncrement, allPts.length - 1);
+      // Advance smoothly along real road polyline (respecting 1x / 2x / 3x speed selector)
+      const baseStep = allPts.length > 80 ? 2 : 1;
+      const stepIncrement = Math.max(1, Math.round(baseStep * simSpeedRef.current));
+      const prevIdx = simRouteIndexRef.current;
+      const nextIdx = Math.min(prevIdx + stepIncrement, allPts.length - 1);
       simRouteIndexRef.current = nextIdx;
+      setRouteProgressIdx(nextIdx);
+
+      const prevPt = allPts[prevIdx];
       const pt = allPts[nextIdx];
       const newLoc = { lat: pt[0], lng: pt[1] };
+      const bearing = prevPt ? calcBearing(prevPt[0], prevPt[1], pt[0], pt[1]) : 0;
 
       setDriverPos(newLoc);
+      setDriverHeading(bearing);
 
       const remaining = calcDistKm(newLoc.lat, newLoc.lng, targetPt.lat, targetPt.lng);
       const speed = Math.round(36 + Math.random() * 10);
@@ -763,7 +985,7 @@ export default function TrackingPage() {
         lat: newLoc.lat,
         lng: newLoc.lng,
         speed,
-        heading: 0,
+        heading: Math.round(bearing),
         status: activeStatus,
         driverName: booking?.driver?.name,
         vehicleNumber: booking?.driver?.vehicle_number,
@@ -951,27 +1173,121 @@ export default function TrackingPage() {
 
   const currentStep = Math.max(0, STATUS_STEPS.indexOf(normalizedStatus));
 
-  // Keep map uncluttered: show top 4 closest ambulances & top 4 closest hospitals around user's exact spot
+  // Keep map uncluttered: show top 4 closest ambulances & top 5 closest hospitals around user's exact spot
   const mapNearbyAmbulances = showNearbyUnitsOnMap ? nearbyAmbulances.slice(0, 4) : [];
   const mapNearbyHospitals = showNearbyHospitalsOnMap ? nearbyHospitals.slice(0, 5) : [];
 
+  // Dynamic Traveled vs Remaining Road Corridor + Live Progress %
+  const totalRoutePts = roadRoute?.length || 0;
+  const clampedProgressIdx = totalRoutePts > 1 ? Math.min(routeProgressIdx, totalRoutePts - 1) : 0;
+  const completedRoute =
+    !isPendingAcceptance && totalRoutePts > 1 && clampedProgressIdx > 0
+      ? roadRoute.slice(0, clampedProgressIdx + 1)
+      : null;
+  const remainingRoute =
+    !isPendingAcceptance && totalRoutePts > 1
+      ? roadRoute.slice(clampedProgressIdx)
+      : isPendingAcceptance
+        ? null
+        : roadRoute;
+  const routeProgressPct = isPendingAcceptance
+    ? 0
+    : hasArrivedPickup || hasArrivedHospital
+      ? 100
+      : totalRoutePts > 1
+        ? Math.min(99, Math.round((clampedProgressIdx / (totalRoutePts - 1)) * 100))
+        : 0;
+
+  // Dynamic current turn-by-turn navigation cue synced to journey progress
+  const currentTurnInstruction = (() => {
+    if (isPendingAcceptance) return null;
+    if (hasArrivedPickup) return 'Ambulance arrived at pickup spot — ready to board patient';
+    if (hasArrivedHospital) return `Arrived at ${selectedHospital.shortName} Emergency Department`;
+    if (roadSteps.length === 0) return null;
+    const stepIdx = Math.min(
+      roadSteps.length - 1,
+      Math.floor((routeProgressPct / 100) * roadSteps.length)
+    );
+    return roadSteps[stepIdx];
+  })();
+
+  const etaMinutesNumeric =
+    roadStats.durationMin != null
+      ? roadStats.durationMin
+      : directDist != null
+        ? Math.max(1, Math.round((directDist / 35) * 60))
+        : null;
+  const estimatedClockTime =
+    !isPendingAcceptance && !hasArrivedPickup && !hasArrivedHospital
+      ? formatArrivalClock(etaMinutesNumeric)
+      : null;
+
+  const emergencyKey = String(booking?.emergencyType || 'general').toLowerCase();
+  const emergencyGuidance = PRE_ARRIVAL_TIPS[emergencyKey] || PRE_ARRIVAL_TIPS.general;
+
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900 flex flex-col">
+    <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col">
       {/* ── Top Sticky Command Header ── */}
-      <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-slate-200 px-4 sm:px-6 py-3 shadow-xs">
-        <div className="max-w-6xl mx-auto flex items-center justify-between gap-3">
-          <Link href="/home" className="text-xs font-bold text-slate-600 hover:text-slate-900 flex items-center gap-1 transition-colors shrink-0">
+      <header className="sticky top-0 z-40 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-b border-slate-200 dark:border-slate-800 px-4 sm:px-6 py-3 shadow-xs">
+        <div className="max-w-6xl mx-auto flex items-center justify-between gap-2 sm:gap-3">
+          <Link href="/home" className="text-xs font-bold text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white flex items-center gap-1 transition-colors shrink-0">
             ← Home
           </Link>
 
           <div className="flex items-center gap-2 min-w-0">
             <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-ping shrink-0" />
-            <h1 className="font-black text-sm sm:text-base text-slate-900 truncate">
+            <h1 className="font-black text-sm sm:text-base text-slate-900 dark:text-white truncate">
               Live Emergency Tracking
             </h1>
+            <span
+              className="hidden md:inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200/80 dark:border-emerald-800/70 shrink-0"
+              title={liveStreamStatus.source}
+            >
+              <Wifi size={10} />
+              <span>{socketConnected ? 'RTDB + Socket Live' : 'Live GPS Sync'}</span>
+            </span>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            {/* Voice Milestone Alerts Toggle */}
+            <button
+              type="button"
+              onClick={() => {
+                const next = !voiceAlertsEnabled;
+                setVoiceAlertsEnabled(next);
+                if (next && typeof window !== 'undefined' && 'speechSynthesis' in window) {
+                  try {
+                    window.speechSynthesis.cancel();
+                    window.speechSynthesis.speak(new SpeechSynthesisUtterance('Live voice tracking alerts enabled.'));
+                  } catch {}
+                }
+              }}
+              className={`p-1.5 sm:px-2.5 sm:py-1 rounded-full text-[11px] font-bold border flex items-center gap-1 transition-all cursor-pointer ${
+                voiceAlertsEnabled
+                  ? 'bg-indigo-600 text-white border-indigo-500 shadow-xs'
+                  : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-200 dark:hover:bg-slate-700'
+              }`}
+              title={voiceAlertsEnabled ? 'Mute Voice Tracking Alerts' : 'Enable Voice Tracking Alerts'}
+            >
+              {voiceAlertsEnabled ? <Volume2 size={13} /> : <VolumeX size={13} />}
+              <span className="hidden sm:inline">{voiceAlertsEnabled ? 'Voice On' : 'Voice'}</span>
+            </button>
+
+            {/* Share Live Tracking Link for Family */}
+            <button
+              type="button"
+              onClick={handleShareTrackingLink}
+              className={`p-1.5 sm:px-2.5 sm:py-1 rounded-full text-[11px] font-bold border flex items-center gap-1 transition-all cursor-pointer ${
+                copiedLink
+                  ? 'bg-emerald-600 text-white border-emerald-500'
+                  : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:bg-slate-200 dark:hover:bg-slate-700'
+              }`}
+              title="Share live tracking link with family"
+            >
+              {copiedLink ? <Check size={13} /> : <Share2 size={13} />}
+              <span className="hidden sm:inline">{copiedLink ? 'Link Copied!' : 'Share Live'}</span>
+            </button>
+
             <span
               className={`text-[11px] font-extrabold px-3 py-1 rounded-full border ${isPendingAcceptance
                   ? 'bg-amber-50 text-amber-700 border-amber-300 animate-pulse'
@@ -1057,12 +1373,30 @@ export default function TrackingPage() {
                     ? `Ready to depart for ${selectedHospital.name} (${selectedHospital.distance ?? 1.2} km away).`
                     : hasArrivedHospital
                       ? 'Emergency handover complete. Thank you for using AmbulanceFinder.'
-                      : `${displayDistance} • ETA ${displayETA} • Live Firebase GPS Synced`}
+                      : `${displayDistance} • ETA ${displayETA}${estimatedClockTime ? ` (Arrives ~${estimatedClockTime})` : ''} • ${liveStreamStatus.source}`}
                 </p>
               </div>
             </div>
 
             <div className="flex items-center flex-wrap gap-2 shrink-0">
+              {/* Live Drive Speed Selector (1x / 2x / 3x) */}
+              {!hasArrivedPickup && !hasArrivedHospital && (
+                <div className="flex items-center bg-slate-950/25 rounded-xl p-0.5 border border-white/20 text-[11px] font-extrabold">
+                  {[1, 2, 3].map((spd) => (
+                    <button
+                      key={spd}
+                      type="button"
+                      onClick={() => setSimSpeed(spd)}
+                      className={`px-2 py-1 rounded-lg transition cursor-pointer ${
+                        simSpeed === spd ? 'bg-white text-slate-900 shadow-xs' : 'text-white/80 hover:text-white'
+                      }`}
+                      title={`Live drive playback speed ${spd}x`}
+                    >
+                      {spd}x
+                    </button>
+                  ))}
+                </div>
+              )}
               {hasArrivedPickup ? (
                 <button
                   type="button"
@@ -1124,16 +1458,16 @@ export default function TrackingPage() {
         )}
 
         {/* ── 2. HERO LIVE INTERACTIVE MAP (Front & Center, Close-Up Street Zoom) ── */}
-        <div className="bg-white rounded-3xl border border-slate-200 shadow-md overflow-hidden">
-          {/* Compact Map Toolbar: Phase Switcher + Layer Toggles */}
-          <div className="px-4 py-2.5 bg-slate-50 border-b border-slate-200/80 flex flex-wrap items-center justify-between gap-2">
+        <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-md overflow-hidden">
+          {/* Compact Map Toolbar: Phase Switcher + Layer Toggles + Expand Map */}
+          <div className="px-4 py-2.5 bg-slate-50 dark:bg-slate-900/80 border-b border-slate-200/80 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-1.5">
               <button
                 type="button"
                 onClick={returnToPickupPhase}
                 className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${tripPhase === 'pickup'
                     ? 'bg-rose-600 text-white shadow-xs'
-                    : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-100'
+                    : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700 hover:bg-slate-100'
                   }`}
               >
                 Phase 1: 🚑 Pickup
@@ -1143,21 +1477,21 @@ export default function TrackingPage() {
                 onClick={() => proceedToHospital(selectedHospital)}
                 className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${tripPhase === 'hospital'
                     ? 'bg-emerald-600 text-white shadow-xs'
-                    : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-100'
+                    : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700 hover:bg-slate-100'
                   }`}
               >
                 Phase 2: 🏥 Hospital ER
               </button>
             </div>
 
-            {/* Map Layer Visibility Pills (Prevents Clutter) */}
-            <div className="flex items-center gap-1.5 text-[11px]">
+            {/* Map Layer Visibility Pills + Fullscreen Expand Toggle */}
+            <div className="flex items-center flex-wrap gap-1.5 text-[11px]">
               <button
                 type="button"
                 onClick={() => setShowNearbyUnitsOnMap((v) => !v)}
                 className={`px-2.5 py-1 rounded-lg font-bold flex items-center gap-1 border transition-all cursor-pointer ${showNearbyUnitsOnMap
-                    ? 'bg-rose-50 text-rose-700 border-rose-200'
-                    : 'bg-white text-slate-400 border-slate-200'
+                    ? 'bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-800'
+                    : 'bg-white dark:bg-slate-800 text-slate-400 border-slate-200 dark:border-slate-700'
                   }`}
               >
                 {showNearbyUnitsOnMap ? <Eye size={12} /> : <EyeOff size={12} />}
@@ -1168,18 +1502,59 @@ export default function TrackingPage() {
                 type="button"
                 onClick={() => setShowNearbyHospitalsOnMap((v) => !v)}
                 className={`px-2.5 py-1 rounded-lg font-bold flex items-center gap-1 border transition-all cursor-pointer ${showNearbyHospitalsOnMap
-                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                    : 'bg-white text-slate-400 border-slate-200'
+                    ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800'
+                    : 'bg-white dark:bg-slate-800 text-slate-400 border-slate-200 dark:border-slate-700'
                   }`}
               >
                 {showNearbyHospitalsOnMap ? <Eye size={12} /> : <EyeOff size={12} />}
                 <span>Nearby 🏥 ({nearbyHospitals.slice(0, 5).length})</span>
               </button>
+
+              <button
+                type="button"
+                onClick={() => setIsMapExpanded((v) => !v)}
+                className="px-2.5 py-1 rounded-lg font-bold flex items-center gap-1 border bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700 transition-all cursor-pointer"
+                title={isMapExpanded ? 'Collapse Map Height' : 'Expand Map View'}
+              >
+                {isMapExpanded ? <Minimize2 size={12} /> : <Maximize2 size={12} />}
+                <span>{isMapExpanded ? 'Compact Map' : 'Expand Map'}</span>
+              </button>
             </div>
           </div>
 
+          {/* Live Journey Progress Bar (Real-Time Corridor Completion) */}
+          {!isPendingAcceptance && (
+            <div className="px-4 py-2 bg-white dark:bg-slate-900 border-b border-slate-100 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center gap-2 text-[11px]">
+              <div className="flex items-center justify-between sm:justify-start gap-2 shrink-0">
+                <span className={`font-extrabold ${tripPhase === 'hospital' ? 'text-emerald-700 dark:text-emerald-400' : 'text-rose-700 dark:text-rose-400'}`}>
+                  {tripPhase === 'pickup' ? '🚑 Pickup Progress' : '🏥 ER Transfer Progress'}: {routeProgressPct}%
+                </span>
+                {estimatedClockTime && (
+                  <span className="text-[10.5px] font-bold px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300">
+                    Arrives ~{estimatedClockTime}
+                  </span>
+                )}
+              </div>
+              <div className="flex-1 h-2 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+                <div
+                  className={`h-full rounded-full transition-all duration-300 ${
+                    tripPhase === 'hospital'
+                      ? 'bg-gradient-to-r from-emerald-500 to-teal-400'
+                      : 'bg-gradient-to-r from-rose-600 via-orange-500 to-blue-500'
+                  }`}
+                  style={{ width: `${Math.max(routeProgressPct, 4)}%` }}
+                />
+              </div>
+              {liveStreamStatus.lastUpdated && (
+                <span className="text-[10px] font-mono text-slate-400 shrink-0 hidden md:inline">
+                  Synced {liveStreamStatus.lastUpdated}
+                </span>
+              )}
+            </div>
+          )}
+
           {/* Interactive Street-Level Live Map */}
-          <div className="h-[460px] sm:h-[520px] w-full relative bg-slate-100">
+          <div className={`${isMapExpanded ? 'h-[76vh] min-h-[540px]' : 'h-[460px] sm:h-[520px]'} w-full relative bg-slate-100 dark:bg-slate-950 transition-all duration-300`}>
             <MapComponent
               pickupLat={patientPos?.lat}
               pickupLng={patientPos?.lng}
@@ -1191,13 +1566,25 @@ export default function TrackingPage() {
                 driverName: booking?.driver?.name || 'Assigned Driver',
                 type: booking?.driver?.type || booking?.ambulanceType || 'Advanced',
                 speed: liveStreamStatus.speed || 38,
+                heading: driverHeading,
               }}
               hospitalLocation={selectedHospital}
               hospitals={mapNearbyHospitals}
               onHospitalClick={proceedToHospital}
               ambulances={mapNearbyAmbulances}
               onAmbulanceClick={handleSelectAmbulance}
-              route={isPendingAcceptance ? null : roadRoute}
+              route={remainingRoute}
+              completedRoute={completedRoute}
+              liveEtaBadge={
+                !isPendingAcceptance
+                  ? {
+                      eta: displayETA,
+                      distance: displayDistance,
+                      speed: liveStreamStatus.speed || 38,
+                    }
+                  : null
+              }
+              nextTurnBanner={currentTurnInstruction}
               phaseKey={`${tripPhase}-${selectedHospital.id}-${booking?.driver?.vehicle_number || 'none'}`}
               height="100%"
             />
@@ -1441,6 +1828,34 @@ export default function TrackingPage() {
                 <span>Call Hospital ER</span>
               </a>
             </div>
+          </div>
+        </div>
+
+        {/* ── 6. CONTEXTUAL PRE-ARRIVAL EMERGENCY GUIDANCE CARD ── */}
+        <div className="bg-white dark:bg-slate-900 rounded-2xl p-5 border border-rose-200/80 dark:border-rose-900/50 shadow-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+            <h3 className="font-extrabold text-sm text-slate-900 dark:text-white flex items-center gap-2">
+              <span className="w-7 h-7 rounded-xl bg-rose-50 dark:bg-rose-950/60 text-rose-600 dark:text-rose-400 flex items-center justify-center border border-rose-200/70 dark:border-rose-800/60">
+                <HeartPulse size={15} />
+              </span>
+              <span>While You Wait — {emergencyGuidance.label}</span>
+            </h3>
+            <span className="text-[10px] font-extrabold uppercase tracking-wider px-2.5 py-1 rounded-full bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800">
+              {booking?.emergencyType || 'Emergency'} Guidance
+            </span>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
+            {emergencyGuidance.tips.map((tip, idx) => (
+              <div
+                key={idx}
+                className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950/70 border border-slate-200/80 dark:border-slate-800 flex items-start gap-2.5 text-xs text-slate-700 dark:text-slate-300 leading-relaxed"
+              >
+                <span className="w-5 h-5 rounded-full bg-rose-600 text-white text-[10px] font-black flex items-center justify-center shrink-0 mt-0.5">
+                  {idx + 1}
+                </span>
+                <span>{tip}</span>
+              </div>
+            ))}
           </div>
         </div>
 

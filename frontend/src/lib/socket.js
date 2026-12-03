@@ -4,14 +4,28 @@
 import { io } from 'socket.io-client';
 import { getToken } from './auth';
 
+const PRIVATE_LAN_HOST_REGEX =
+  /^(10\.\d{1,3}\.\d{1,3}\.\d{1,3}|192\.168\.\d{1,3}\.\d{1,3}|172\.(1[6-9]|2\d|3[0-1])\.\d{1,3}\.\d{1,3})$/;
+
 const getSocketURL = () => {
+  const configured = process.env.NEXT_PUBLIC_SOCKET_URL;
+  const isConfiguredProd =
+    configured && !configured.includes('localhost') && !configured.includes('127.0.0.1');
+
+  // Always honor explicit production Socket URL
+  if (isConfiguredProd) {
+    return configured;
+  }
+
+  // Local LAN mobile testing fallback
   if (typeof window !== 'undefined' && window.location.hostname) {
     const hostname = window.location.hostname;
-    if (hostname !== 'localhost' && hostname !== '127.0.0.1') {
+    if (PRIVATE_LAN_HOST_REGEX.test(hostname)) {
       return `http://${hostname}:5000`;
     }
   }
-  return process.env.NEXT_PUBLIC_SOCKET_URL || 'http://localhost:5000';
+
+  return configured || 'http://localhost:5000';
 };
 
 let socket = null;

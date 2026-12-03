@@ -5,19 +5,19 @@ const { Server } = require('socket.io');
 const app = require('./src/app');
 const connectDB = require('./src/config/db');
 const socketHandler = require('./src/socket/socketHandler');
+const { createCorsOptions, validateSecurityConfig } = require('./src/middleware/security');
 
 const PORT = process.env.PORT || 5000;
+
+// Validate critical security configuration before accepting traffic
+validateSecurityConfig();
 
 // ─── Create HTTP Server ────────────────────────────────────────────────────────
 const server = http.createServer(app);
 
 // ─── Attach Socket.io to HTTP Server ──────────────────────────────────────────
 const io = new Server(server, {
-  cors: {
-    origin: (origin, callback) => callback(null, true),
-    methods: ['GET', 'POST'],
-    credentials: true,
-  },
+  cors: createCorsOptions(),
   pingTimeout: 60000,
   pingInterval: 25000,
 });
