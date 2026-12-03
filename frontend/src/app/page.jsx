@@ -200,28 +200,8 @@ const HOSPITALS = [
   },
 ];
 
-const FAQS = [
-  {
-    q: 'How fast will an ambulance arrive after I make a request?',
-    a: 'Our smart dispatch algorithm locates and assigns the nearest active ambulance in your immediate grid within 15 seconds. Average city response time is under 5 minutes with real-time GPS tracking.',
-  },
-  {
-    q: 'Do I need to make any advance payment in an emergency?',
-    a: 'No. We follow a strict Patient-First Emergency Policy. Dispatch is triggered instantly upon request. Fares can be settled via cash or bKash/cards after patient safety is secured at the destination.',
-  },
-  {
-    q: 'What is the difference between BLS and ALS ambulances?',
-    a: 'Basic Life Support (BLS) is equipped with oxygen and basic first aid for stable patients. Advanced Life Support (ALS) has cardiac monitors, AED defibrillators, IV medications, and a certified paramedic for life-threatening conditions.',
-  },
-  {
-    q: 'Can I call if I do not have an internet connection or smartphone?',
-    a: 'Yes. Our direct 24/7 National Emergency Hotline is connected with 999 and our central control room at 16263 and 01900-HELP99 for instant manual dispatch.',
-  },
-];
-
 export default function LandingPage() {
   const [scrolled, setScrolled] = useState(false);
-  const [openFaq, setOpenFaq] = useState(null);
   const [selectedHospital, setSelectedHospital] = useState(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [hospitalSearch, setHospitalSearch] = usePersistedFilter('filters:landing:hospitalSearch', '', {
@@ -355,9 +335,6 @@ export default function LandingPage() {
             <a href="#hospitals" className="hover:text-rose-600 dark:hover:text-rose-400 transition-colors">
               Hospital Network
             </a>
-            <a href="#faqs" className="hover:text-rose-600 dark:hover:text-rose-400 transition-colors">
-              FAQ
-            </a>
           </nav>
 
           <div className="flex items-center gap-2 sm:gap-3">
@@ -421,14 +398,6 @@ export default function LandingPage() {
                   className="px-3 py-2 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors flex items-center justify-between"
                 >
                   <span>Hospital Network</span>
-                  <ChevronRight size={15} className="text-slate-400" />
-                </a>
-                <a
-                  href="#faqs"
-                  onClick={closeMobileMenu}
-                  className="px-3 py-2 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors flex items-center justify-between"
-                >
-                  <span>Frequently Asked Questions</span>
                   <ChevronRight size={15} className="text-slate-400" />
                 </a>
               </nav>
@@ -1005,43 +974,6 @@ export default function LandingPage() {
               </a>
             ))}
           </div>
-        </div>
-      </section>
-
-      {/* ── FREQUENTLY ASKED QUESTIONS (FAQ) ── */}
-      <section id="faqs" className="py-20 max-w-4xl mx-auto px-4 sm:px-6">
-        <div className="text-center mb-12">
-          <span className="text-xs uppercase font-extrabold tracking-widest text-rose-600 dark:text-rose-400">
-            Emergency FAQs
-          </span>
-          <h2 className="text-3xl font-black text-slate-950 dark:text-white tracking-tight mt-2">
-            Frequently Asked Questions
-          </h2>
-        </div>
-
-        <div className="space-y-4">
-          {FAQS.map((faq, idx) => (
-            <div
-              key={faq.q}
-              className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 shadow-xs transition-all"
-            >
-              <button
-                onClick={() => setOpenFaq(openFaq === idx ? null : idx)}
-                className="w-full flex items-center justify-between text-left font-bold text-slate-900 dark:text-slate-100 text-sm sm:text-base gap-4"
-              >
-                <span>{faq.q}</span>
-                <ChevronDown
-                  size={18}
-                  className={`text-slate-400 transition-transform ${openFaq === idx ? 'rotate-180 text-rose-600' : ''}`}
-                />
-              </button>
-              {openFaq === idx && (
-                <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-3 pt-3 border-t border-slate-100 dark:border-slate-800 leading-relaxed">
-                  {faq.a}
-                </p>
-              )}
-            </div>
-          ))}
         </div>
       </section>
 
