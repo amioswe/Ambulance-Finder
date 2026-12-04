@@ -130,3 +130,10 @@ export const notificationAPI = {
   markAllAsRead: () => api.patch('/notifications/read-all'),
   remove: (id) => api.delete(`/notifications/${id}`),
 };
+
+// Post-Trip Online Payment endpoints
+export const paymentAPI = {
+  pay: (data) => api.post('/payments/pay', data),
+  getByBooking: (bookingId) => api.get(`/payments/booking/${encodeURIComponent(bookingId)}`),
+  getMyPayments: () => api.get('/payments/my'),
+};

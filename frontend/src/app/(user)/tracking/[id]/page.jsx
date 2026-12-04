@@ -7,7 +7,9 @@ import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
-import { bookingAPI } from '@/lib/api';
+import { bookingAPI, paymentAPI } from '@/lib/api';
+import PostTripPaymentModal, { getSavedTripPayment, downloadPaymentReceiptPDF } from '@/components/payment/PostTripPaymentModal';
+import { getFareBreakdown } from '@/components/ambulance/AmbulanceTypeSelector';
 import { connectSocket } from '@/lib/socket';
 import { getToken } from '@/lib/auth';
 import {
@@ -53,6 +55,8 @@ import {
   Minimize2,
   HeartPulse,
   Wifi,
+  CreditCard,
+  Download,
 } from 'lucide-react';
 
 // Leaflet map — no SSR
@@ -246,6 +250,25 @@ export default function TrackingPage() {
   const [autoDispatchEnabled, setAutoDispatchEnabled] = useState(true);
   const [autoDispatchSec, setAutoDispatchSec] = useState(2);
   const hasAutoDispatchedRef = useRef(false);
+
+  // Post-Trip Online Payment state (strictly activated ONLY after trip completion)
+  const [showPaymentModal, setShowPaymentModal] = useState(false);
+  const [tripPaymentReceipt, setTripPaymentReceipt] = useState(null);
+
+  useEffect(() => {
+    const reqKey = id || 'active_trip';
+    const cachedPay = getSavedTripPayment(reqKey);
+    if (cachedPay) setTripPaymentReceipt(cachedPay);
+    if (typeof window !== 'undefined' && getToken()) {
+      paymentAPI
+        .getByBooking(reqKey)
+        .then((res) => {
+          const p = res.data?.data?.payment;
+          if (p) setTripPaymentReceipt(p);
+        })
+        .catch(() => {});
+    }
+  }, [id]);
 
   // Live movement simulation state
   const [isSimulating, setIsSimulating] = useState(false);
@@ -1504,14 +1527,28 @@ export default function TrackingPage() {
                   <span>🏥 Board Patient ➔ Head to Hospital ER</span>
                 </button>
               ) : hasArrivedHospital ? (
-                <button
-                  type="button"
-                  onClick={returnToPickupPhase}
-                  className="px-4 py-2 rounded-xl text-xs font-bold bg-white text-emerald-800 hover:bg-emerald-50 shadow-md flex items-center gap-1.5 transition-all active:scale-95 cursor-pointer"
-                >
-                  <RotateCcw size={14} />
-                  <span>Restart Live Demo</span>
-                </button>
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setShowPaymentModal(true)}
+                    className={`px-4 py-2 rounded-xl text-xs font-extrabold shadow-md flex items-center gap-1.5 transition-all active:scale-95 cursor-pointer ${
+                      tripPaymentReceipt
+                        ? 'bg-emerald-300 text-emerald-950 hover:bg-emerald-200'
+                        : 'bg-amber-300 text-slate-950 hover:bg-amber-200 animate-pulse'
+                    }`}
+                  >
+                    <CreditCard size={14} />
+                    <span>{tripPaymentReceipt ? '✓ Paid • View Receipt' : '💳 Pay Trip Online'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={returnToPickupPhase}
+                    className="px-4 py-2 rounded-xl text-xs font-bold bg-white text-emerald-800 hover:bg-emerald-50 shadow-md flex items-center gap-1.5 transition-all active:scale-95 cursor-pointer"
+                  >
+                    <RotateCcw size={14} />
+                    <span>Restart Live Demo</span>
+                  </button>
+                </>
               ) : !isSimulating ? (
                 <button
                   type="button"
@@ -1551,6 +1588,76 @@ export default function TrackingPage() {
               >
                 <RotateCcw size={15} />
               </button>
+            </div>
+          </div>
+        )}
+
+        {/* ── POST-TRIP ONLINE PAYMENT CARD (Appears ONLY After Trip Completed at Hospital ER) ── */}
+        {hasArrivedHospital && (
+          <div className="bg-white dark:bg-slate-900 rounded-2xl border-2 border-emerald-300 dark:border-emerald-800 p-4 shadow-md flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="flex items-center gap-3.5 min-w-0">
+              <div className={`w-12 h-12 rounded-2xl flex items-center justify-center shrink-0 text-2xl ${tripPaymentReceipt ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'}`}>
+                {tripPaymentReceipt ? '✅' : '💳'}
+              </div>
+              <div className="min-w-0">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <h2 className="font-black text-sm sm:text-base text-slate-900 dark:text-white">
+                    {tripPaymentReceipt ? 'Trip Fare Paid Successfully' : 'Complete Post-Trip Online Payment'}
+                  </h2>
+                  <span className={`text-[10px] font-extrabold px-2 py-0.5 rounded-full ${tripPaymentReceipt ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}`}>
+                    {tripPaymentReceipt
+                      ? `PAID • ${tripPaymentReceipt.transactionId}`
+                      : `BDT ${(Number(booking?.estimatedFare) || Number(booking?.fare) > 100 ? Number(booking?.estimatedFare || booking?.fare) : getFareBreakdown(booking?.ambulanceType || 'Advanced', booking?.requestMode || 'emergency').totalFare).toLocaleString()} Due`}
+                  </span>
+                </div>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  {tripPaymentReceipt
+                    ? `Paid BDT ${Number(tripPaymentReceipt.amount).toLocaleString()} via ${tripPaymentReceipt.meta?.methodLabel || tripPaymentReceipt.method}. Download your official receipt anytime.`
+                    : 'Zero advance collected. Pay securely now via bKash, Nagad, Rocket, Visa/Mastercard, SSLCommerz, or Cash.'}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0">
+              {tripPaymentReceipt ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      downloadPaymentReceiptPDF(tripPaymentReceipt, {
+                        bookingId: id || booking?.id || 'active_trip',
+                        amount: tripPaymentReceipt.amount,
+                        patientName: booking?.patientName,
+                        ambulanceType: booking?.ambulanceType || 'Advanced',
+                        vehicleNumber: booking?.driver?.vehicle_number || 'DHA-4421',
+                        driverName: booking?.driver?.name || 'Assigned Driver',
+                        pickupAddress,
+                        destination: selectedHospital?.name,
+                      })
+                    }
+                    className="px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-extrabold text-xs flex items-center gap-1.5 transition cursor-pointer"
+                  >
+                    <Download size={14} />
+                    <span>Download PDF Receipt</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowPaymentModal(true)}
+                    className="px-3.5 py-2.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 font-bold text-xs transition cursor-pointer"
+                  >
+                    View Receipt
+                  </button>
+                </>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setShowPaymentModal(true)}
+                  className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-extrabold text-xs shadow-lg shadow-emerald-600/25 flex items-center gap-1.5 transition active:scale-95 cursor-pointer"
+                >
+                  <CreditCard size={14} />
+                  <span>Pay Online (bKash / Nagad / Card) ➔</span>
+                </button>
+              )}
             </div>
           </div>
         )}
@@ -1970,6 +2077,29 @@ export default function TrackingPage() {
           </div>
         )}
       </main>
+
+      {/* Post-Trip Online Payment Modal (Strictly Post-Completion) */}
+      <PostTripPaymentModal
+        isOpen={showPaymentModal}
+        onClose={() => setShowPaymentModal(false)}
+        bookingId={id || booking?.id || 'active_trip'}
+        ambulanceType={booking?.ambulanceType || booking?.driver?.type || 'Advanced'}
+        requestMode={booking?.requestMode || 'emergency'}
+        fare={
+          Number(booking?.estimatedFare) > 0
+            ? Number(booking.estimatedFare)
+            : Number(booking?.fare) > 100
+              ? Number(booking.fare)
+              : null
+        }
+        patientName={booking?.patientName || 'Emergency Patient'}
+        driverName={booking?.driver?.name || 'Assigned Driver'}
+        vehicleNumber={booking?.driver?.vehicle_number || 'DHA-4421'}
+        pickupAddress={pickupAddress}
+        destination={selectedHospital?.name || booking?.destination || 'Emergency Hospital ER'}
+        existingPayment={tripPaymentReceipt}
+        onPaymentSuccess={(receipt) => setTripPaymentReceipt(receipt)}
+      />
     </div>
   );
 }

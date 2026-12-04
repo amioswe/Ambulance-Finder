@@ -4,10 +4,15 @@ const Ambulance = require('./Ambulance');
 const Driver = require('./Driver');
 const Booking = require('./Booking');
 const Notification = require('./Notification');
+const Payment = require('./Payment');
 
 // User <-> Notification
 User.hasMany(Notification, { foreignKey: 'userId', as: 'notifications', onDelete: 'SET NULL' });
 Notification.belongsTo(User, { foreignKey: 'userId', as: 'user' });
+
+// User <-> Payment
+User.hasMany(Payment, { foreignKey: 'userId', as: 'payments', onDelete: 'CASCADE' });
+Payment.belongsTo(User, { foreignKey: 'userId', as: 'user' });
 
 // User <-> Driver (One-to-One)
 User.hasOne(Driver, { foreignKey: 'userId', as: 'driverProfile', onDelete: 'CASCADE' });
@@ -36,4 +41,5 @@ module.exports = {
   Driver,
   Booking,
   Notification,
+  Payment,
 };

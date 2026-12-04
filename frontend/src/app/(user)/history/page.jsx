@@ -4,12 +4,14 @@
 import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { Clock, ChevronRight, Search } from 'lucide-react';
+import { Clock, ChevronRight, Search, CreditCard, CheckCircle2 } from 'lucide-react';
 import Navbar from '@/components/layout/Navbar';
 import BottomNav from '@/components/layout/BottomNav';
 import Badge from '@/components/ui/Badge';
 import Card from '@/components/ui/Card';
-import { userAPI } from '@/lib/api';
+import PostTripPaymentModal, { getSavedTripPayment } from '@/components/payment/PostTripPaymentModal';
+import { userAPI, paymentAPI } from '@/lib/api';
+import { getToken } from '@/lib/auth';
 import { usePersistedFilter } from '@/hooks/usePersistedFilter';
 
 const MOCK_HISTORY = [
@@ -54,6 +56,8 @@ export default function HistoryPage() {
   const [bookings, setBookings] = useState(MOCK_HISTORY);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = usePersistedFilter('filters:user-history:search', '', { paramName: 'q' });
+  const [paidMap, setPaidMap] = useState({});
+  const [activePayBooking, setActivePayBooking] = useState(null);
 
   useEffect(() => {
     const fetch = async () => {
@@ -67,6 +71,28 @@ export default function HistoryPage() {
       }
     };
     fetch();
+
+    // Load any recorded post-trip online payments (MySQL + local cache)
+    const localPaid = {};
+    MOCK_HISTORY.forEach((b) => {
+      const saved = getSavedTripPayment(b._id);
+      if (saved) localPaid[String(b._id)] = saved;
+    });
+    if (Object.keys(localPaid).length > 0) setPaidMap((prev) => ({ ...prev, ...localPaid }));
+
+    if (typeof window !== 'undefined' && getToken()) {
+      paymentAPI
+        .getMyPayments()
+        .then((res) => {
+          const list = res.data?.data?.payments || [];
+          const map = {};
+          list.forEach((p) => {
+            if (p.status === 'paid') map[String(p.bookingId)] = p;
+          });
+          setPaidMap((prev) => ({ ...prev, ...map }));
+        })
+        .catch(() => {});
+    }
   }, []);
 
   const filtered = bookings.filter((b) =>
@@ -179,6 +205,32 @@ export default function HistoryPage() {
                         {booking.fare > 0 && (
                           <span className="text-sm font-bold text-gray-900">BDT {booking.fare}</span>
                         )}
+                        {String(booking.status || '').toLowerCase() === 'completed' && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setActivePayBooking(booking);
+                            }}
+                            className={`px-2.5 py-1 rounded-xl text-[11px] font-bold flex items-center gap-1 transition cursor-pointer ${
+                              paidMap[String(booking._id || booking.id)] || getSavedTripPayment(booking._id || booking.id)
+                                ? 'bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100'
+                                : 'bg-rose-600 text-white hover:bg-rose-700 shadow-xs'
+                            }`}
+                          >
+                            {paidMap[String(booking._id || booking.id)] || getSavedTripPayment(booking._id || booking.id) ? (
+                              <>
+                                <CheckCircle2 size={12} />
+                                <span>Paid • Receipt</span>
+                              </>
+                            ) : (
+                              <>
+                                <CreditCard size={12} />
+                                <span>Pay Online</span>
+                              </>
+                            )}
+                          </button>
+                        )}
                         <ChevronRight size={14} className="text-gray-300" />
                       </div>
                     </div>
@@ -189,6 +241,27 @@ export default function HistoryPage() {
           )}
         </div>
       </div>
+
+      <PostTripPaymentModal
+        isOpen={Boolean(activePayBooking)}
+        onClose={() => setActivePayBooking(null)}
+        bookingId={activePayBooking?._id || activePayBooking?.id}
+        ambulanceType={activePayBooking?.ambulanceType || 'Advanced'}
+        fare={activePayBooking?.fare || null}
+        driverName={typeof activePayBooking?.driver === 'object' ? activePayBooking?.driver?.name : activePayBooking?.driver || 'Assigned Driver'}
+        pickupAddress={activePayBooking?.pickupLocation || activePayBooking?.pickupAddress || 'Patient Pickup'}
+        destination={activePayBooking?.destination || activePayBooking?.destinationAddress || 'Emergency Hospital'}
+        existingPayment={
+          activePayBooking
+            ? paidMap[String(activePayBooking._id || activePayBooking.id)] ||
+              getSavedTripPayment(activePayBooking._id || activePayBooking.id)
+            : null
+        }
+        onPaymentSuccess={(receipt) => {
+          const bid = String(activePayBooking?._id || activePayBooking?.id || receipt.bookingId);
+          setPaidMap((prev) => ({ ...prev, [bid]: receipt }));
+        }}
+      />
 
       <BottomNav />
     </div>

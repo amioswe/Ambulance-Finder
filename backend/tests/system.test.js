@@ -312,6 +312,47 @@ async function run() {
     assert.strictEqual(res.status, 400);
   });
 
+  // ── 4B. Post-Trip Online Payment & Receipt Verification ──────────────────
+  console.log('\n4B. Post-Trip Online Payment System & IDOR Security');
+  await test('User can pay online via bKash after trip completion (201)', async () => {
+    const res = await apiFetch('/payments/pay', {
+      method: 'POST',
+      token: userAuth.token,
+      body: {
+        bookingId: String(createdBookingId),
+        amount: 2300,
+        method: 'bkash',
+        payerPhone: '01711000000',
+      },
+    });
+    assert.strictEqual(res.status, 201, `Expected 201, got ${res.status}: ${JSON.stringify(res.json)}`);
+    assert.ok(res.json?.data?.payment?.transactionId?.startsWith('TXN-BKA-'));
+    assert.strictEqual(res.json?.data?.payment?.status, 'paid');
+  });
+
+  await test('Duplicate payment for same completed trip returns alreadyPaid=true (200)', async () => {
+    const res = await apiFetch('/payments/pay', {
+      method: 'POST',
+      token: userAuth.token,
+      body: {
+        bookingId: String(createdBookingId),
+        amount: 2300,
+        method: 'nagad',
+        payerPhone: '01711000000',
+      },
+    });
+    assert.strictEqual(res.status, 200);
+    assert.strictEqual(res.json?.data?.alreadyPaid, true);
+  });
+
+  await test('Owner can fetch payment receipt & driver cannot read user receipt (IDOR 403)', async () => {
+    const ownerRes = await apiFetch(`/payments/booking/${createdBookingId}`, { token: userAuth.token });
+    const strangerRes = await apiFetch(`/payments/booking/${createdBookingId}`, { token: driverAuth.token });
+    assert.strictEqual(ownerRes.status, 200);
+    assert.strictEqual(ownerRes.json?.data?.payment?.status, 'paid');
+    assert.strictEqual(strangerRes.status, 403);
+  });
+
   // ── 5. Socket.IO Room Authorization Unit Tests ────────────────────────────
   console.log('\n5. Socket.IO Room Authorization Unit Checks');
   await test('Socket auth allows owner, assigned driver, admin, and blocks strangers', async () => {
