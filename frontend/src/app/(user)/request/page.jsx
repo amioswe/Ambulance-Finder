@@ -120,6 +120,8 @@ export default function RequestPage() {
   const [loading, setLoading] = useState(false);
   const [submitted, setSubmitted] = useState(false);
   const [bookingId, setBookingId] = useState(null);
+  const [autoRedirectSec, setAutoRedirectSec] = useState(2);
+  const [autoRedirectActive, setAutoRedirectActive] = useState(true);
   const [showHospitalDropdown, setShowHospitalDropdown] = useState(false);
   const [showHospitalModal, setShowHospitalModal] = useState(false);
   const destinationRef = useRef(null);
@@ -671,6 +673,8 @@ export default function RequestPage() {
       });
 
       resetIdempotencyKey();
+      setAutoRedirectSec(2);
+      setAutoRedirectActive(true);
       setSubmitted(true);
     } catch (err) {
       console.warn('Booking submit error:', err);
@@ -684,50 +688,110 @@ export default function RequestPage() {
     }
   };
 
+  // Smooth auto-redirect from Request Confirmation -> Live Tracking Map
+  useEffect(() => {
+    if (!submitted || !bookingId || !autoRedirectActive) return;
+    if (autoRedirectSec <= 0) {
+      router.push(`/tracking/${bookingId}`);
+      return;
+    }
+    const timer = setTimeout(() => setAutoRedirectSec((s) => Math.max(0, s - 1)), 1000);
+    return () => clearTimeout(timer);
+  }, [submitted, bookingId, autoRedirectActive, autoRedirectSec, router]);
+
+  // Matched nearest available ambulance for live confirmation preview
+  const matchedNearestUnit = useMemo(() => {
+    const reqType = String(form.ambulanceType || '').toLowerCase();
+    return (
+      nearbyAmbulances.find((a) => String(a.type || '').toLowerCase() === reqType) ||
+      nearbyAmbulances[0] ||
+      null
+    );
+  }, [nearbyAmbulances, form.ambulanceType]);
+
   // Success view
   if (submitted) {
+    const confirmedHospital = matchedHospital || nearbyHospitals[0];
     return (
       <div className="min-h-screen bg-gray-50 flex flex-col">
         <Navbar />
         <div className="flex-1 flex items-center justify-center p-6">
-          <div className="text-center max-w-sm">
-            <div className="w-24 h-24 bg-green-100 rounded-full mx-auto flex items-center justify-center mb-6 text-5xl">
-              ✅
+          <div className="text-center max-w-md w-full bg-white rounded-3xl border border-slate-200 shadow-xl p-6">
+            <div className="w-20 h-20 bg-emerald-100 rounded-full mx-auto flex items-center justify-center mb-4 text-4xl animate-bounce">
+              🚑
             </div>
-            <h2 className="text-2xl font-bold text-gray-900 mb-2">Request Submitted!</h2>
-            <p className="text-gray-500 mb-6 leading-relaxed">
-              Your ambulance request has been received. Driver dispatched to your exact location.
+            <h2 className="text-2xl font-black text-gray-900 mb-1.5">Request Submitted!</h2>
+            <p className="text-xs sm:text-sm text-gray-500 mb-5 leading-relaxed">
+              Nearest available ambulance &amp; driver matched. {autoRedirectActive ? `Opening Live Tracking Map in ${autoRedirectSec}s…` : 'Tap below to watch live GPS.'}
             </p>
-            <div className="bg-primary-50 border border-primary-200 rounded-2xl p-4 mb-6 text-left">
-              <p className="text-xs text-gray-500 mb-1">Booking Reference</p>
+
+            {/* Matched Ambulance & Driver Live Preview */}
+            {matchedNearestUnit && (
+              <div className="bg-rose-50/80 border border-rose-200 rounded-2xl p-3.5 mb-3 text-left flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="text-[10px] font-extrabold text-rose-600 uppercase tracking-wider flex items-center gap-1">
+                    <span className="w-2 h-2 rounded-full bg-emerald-500 animate-ping" />
+                    Nearest Available Unit Responding
+                  </p>
+                  <p className="font-extrabold text-slate-900 text-sm truncate mt-0.5">
+                    🚑 {matchedNearestUnit.vehicleNumber} • {typeof matchedNearestUnit.driver === 'object' ? matchedNearestUnit.driver?.name : matchedNearestUnit.driver}
+                  </p>
+                  <p className="text-[11px] text-slate-600 mt-0.5">
+                    {matchedNearestUnit.type} Unit • ⭐ {matchedNearestUnit.rating || 4.9}
+                  </p>
+                </div>
+                <div className="text-right shrink-0">
+                  <span className="inline-block text-xs font-black text-rose-700 bg-white px-2.5 py-1 rounded-xl border border-rose-200">
+                    {matchedNearestUnit.distance} km
+                  </span>
+                  <p className="text-[10px] font-bold text-emerald-700 mt-0.5">~{matchedNearestUnit.estimatedTime || 3} min ETA</p>
+                </div>
+              </div>
+            )}
+
+            <div className="bg-slate-50 border border-slate-200 rounded-2xl p-4 mb-5 text-left">
+              <p className="text-[11px] text-gray-500 mb-0.5">Booking Reference</p>
               <p className="font-bold text-primary-700 text-sm break-all">{bookingId}</p>
               <p className="text-xs text-gray-700 mt-2 font-medium">📍 Pickup: {form.pickupLocation}</p>
               <p className="text-xs text-emerald-700 mt-1 font-semibold flex items-center gap-1">
-                🏥 Destination: {form.destination || 'Nearest Emergency Hospital (Auto-Triage)'}
+                🏥 Destination: {form.destination || confirmedHospital?.name || 'Nearest Emergency Hospital (Auto-Triage)'}
+                {confirmedHospital?.distance != null && <span className="text-[10px] font-mono bg-emerald-100 px-1.5 py-0.5 rounded-full ml-1">{confirmedHospital.distance} km</span>}
               </p>
               <p className="text-[11px] text-gray-400 mt-1 font-mono">
                 Coordinates: {pickupCoords.lat.toFixed(4)}, {pickupCoords.lng.toFixed(4)}
               </p>
             </div>
-            <div className="space-y-3">
+            <div className="space-y-2.5">
               <Button
                 fullWidth
                 onClick={() => router.push(`/tracking/${bookingId}`)}
               >
-                🚑 Track Ambulance on Map
+                🚑 Track Ambulance Live on Map
               </Button>
-              <Button
-                variant="secondary"
-                fullWidth
-                onClick={() => {
-                  resetIdempotencyKey();
-                  setSubmitted(false);
-                  setErrors({});
-                  setForm({ patientName: '', emergencyType: '', pickupLocation: '', destination: '', notes: '', ambulanceType: 'Basic' });
-                }}
-              >
-                New Request
-              </Button>
+              <div className="flex gap-2">
+                {autoRedirectActive && (
+                  <Button
+                    variant="secondary"
+                    fullWidth
+                    onClick={() => setAutoRedirectActive(false)}
+                  >
+                    Stay on Summary
+                  </Button>
+                )}
+                <Button
+                  variant="secondary"
+                  fullWidth
+                  onClick={() => {
+                    setAutoRedirectActive(false);
+                    resetIdempotencyKey();
+                    setSubmitted(false);
+                    setErrors({});
+                    setForm({ patientName: '', emergencyType: '', pickupLocation: '', destination: '', notes: '', ambulanceType: 'Basic' });
+                  }}
+                >
+                  New Request
+                </Button>
+              </div>
             </div>
           </div>
         </div>
@@ -1297,6 +1361,59 @@ export default function RequestPage() {
                   }}
                   error={errors.ambulanceType}
                 />
+
+                {/* Live Nearby Available Ambulances & Hospitals Radar Preview */}
+                <div className="pt-3 border-t border-gray-100 space-y-2">
+                  <div className="flex items-center justify-between text-[11px]">
+                    <span className="font-bold text-slate-700 flex items-center gap-1.5">
+                      <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+                      <span>Live Units Around Your Pickup</span>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setShowMapPicker((v) => !v)}
+                      className="text-blue-600 hover:underline font-bold cursor-pointer"
+                    >
+                      {showMapPicker ? 'Hide Map' : 'View on Map 🗺️'}
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                    {nearbyAmbulances.slice(0, 2).map((u) => (
+                      <div
+                        key={u.id}
+                        className="p-2 rounded-xl bg-rose-50/60 border border-rose-100 flex items-center justify-between gap-1.5 text-[11px]"
+                      >
+                        <div className="min-w-0">
+                          <p className="font-extrabold text-slate-900 truncate">🚑 {u.vehicleNumber}</p>
+                          <p className="text-[10px] text-slate-500 truncate">
+                            {typeof u.driver === 'object' ? u.driver?.name : u.driver} • {u.type}
+                          </p>
+                        </div>
+                        <span className="text-[10px] font-black text-rose-700 bg-white px-1.5 py-0.5 rounded-lg border border-rose-200 shrink-0">
+                          {u.distance}km
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                    {nearbyHospitals.slice(0, 2).map((h) => (
+                      <button
+                        key={h.id}
+                        type="button"
+                        onClick={() => selectHospital(h)}
+                        className="p-2 rounded-xl bg-emerald-50/60 hover:bg-emerald-100/60 border border-emerald-100 flex items-center justify-between gap-1.5 text-[11px] text-left transition cursor-pointer"
+                      >
+                        <div className="min-w-0">
+                          <p className="font-extrabold text-emerald-950 truncate">🏥 {h.shortName}</p>
+                          <p className="text-[10px] text-emerald-700 truncate">~{h.estimatedTime} min • 24/7 ER</p>
+                        </div>
+                        <span className="text-[10px] font-black text-emerald-700 bg-white px-1.5 py-0.5 rounded-lg border border-emerald-200 shrink-0">
+                          {h.distance}km
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
               </div>
 
               {/* Live Fare & Dispatch Summary Card */}

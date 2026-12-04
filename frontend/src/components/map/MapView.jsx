@@ -393,7 +393,7 @@ export const createHospitalIcon = (name = '', distance = null, isCompact = false
 };
 
 // ── Smooth 60FPS Animated Marker with requestAnimationFrame Interpolation ──
-function SmoothMarker({ position, icon, duration = 650, zIndexOffset = 0, children, eventHandlers }) {
+function SmoothMarker({ position, icon, duration = 650, smoothLinear = false, zIndexOffset = 0, children, eventHandlers }) {
   const markerRef = useRef(null);
   const animFrameRef = useRef(null);
   const currentPosRef = useRef(position);
@@ -422,8 +422,9 @@ function SmoothMarker({ position, icon, duration = 650, zIndexOffset = 0, childr
       const elapsed = time - startTimeRef.current;
       const progress = Math.min(1, elapsed / duration);
 
-      // Smooth ease-out cubic interpolation: 1 - (1 - progress)^3
-      const ease = 1 - Math.pow(1 - progress, 3);
+      // Continuous linear gliding for moving ambulances (zero stop-start lurch between ticks)
+      // Ease-out cubic for discrete pin hops
+      const ease = smoothLinear ? progress : 1 - Math.pow(1 - progress, 3);
 
       const lat = fromPosRef.current[0] + (targetPosRef.current[0] - fromPosRef.current[0]) * ease;
       const lng = fromPosRef.current[1] + (targetPosRef.current[1] - fromPosRef.current[1]) * ease;
@@ -444,7 +445,7 @@ function SmoothMarker({ position, icon, duration = 650, zIndexOffset = 0, childr
     return () => {
       if (animFrameRef.current) cancelAnimationFrame(animFrameRef.current);
     };
-  }, [position?.[0], position?.[1], duration]);
+  }, [position?.[0], position?.[1], duration, smoothLinear]);
 
   if (!position || typeof position[0] !== 'number' || typeof position[1] !== 'number') return null;
 
@@ -1116,12 +1117,13 @@ export default function MapView({
           );
         })}
 
-        {/* Assigned Active Ambulance Live Marker (Top zIndex + 60fps Gliding + Live Heading Arrow) */}
+        {/* Assigned Active Ambulance Live Marker (Top zIndex + 60fps Continuous Gliding + Live Heading Arrow) */}
         {driverLocation && typeof driverLocation.lat === 'number' && typeof driverLocation.lng === 'number' && (
           <SmoothMarker
             position={[driverLocation.lat, driverLocation.lng]}
             icon={createAmbulanceIcon(activePlate, activeType, false, driverLocation.heading ?? null)}
-            duration={420}
+            duration={460}
+            smoothLinear
             zIndexOffset={1000}
           >
             <Popup>

@@ -243,6 +243,9 @@ export default function TrackingPage() {
   const [copiedLink, setCopiedLink] = useState(false);
   const [socketConnected, setSocketConnected] = useState(false);
   const lastSpokenRef = useRef('');
+  const [autoDispatchEnabled, setAutoDispatchEnabled] = useState(true);
+  const [autoDispatchSec, setAutoDispatchSec] = useState(2);
+  const hasAutoDispatchedRef = useRef(false);
 
   // Live movement simulation state
   const [isSimulating, setIsSimulating] = useState(false);
@@ -769,10 +772,135 @@ export default function TrackingPage() {
     fetchRoadRoute,
   ]);
 
-  // ── 4. Dispatch / Accept Any Nearby Ambulance (1-Click or Auto-Assign) ──
+  // Reusable smooth 60fps road-following engine (used by auto-dispatch, unit switch, and Play button)
+  const runSmoothDrive = useCallback(
+    (points, targetPt, phase, driverMetaOverride = null) => {
+      if (!points || points.length < 2 || !targetPt) return;
+
+      const reqKey = id || 'active_trip';
+      const activeStatus = phase === 'pickup' ? 'En Route' : 'Heading to Hospital';
+      const activeVehicle =
+        driverMetaOverride?.vehicleNumber || booking?.driver?.vehicle_number || 'DHA-4421';
+      const activeDriverName =
+        driverMetaOverride?.driverName || booking?.driver?.name || 'Assigned Driver';
+
+      simRoutePointsRef.current = points;
+      simRouteIndexRef.current = 0;
+      setRouteProgressIdx(0);
+      setIsSimulating(true);
+      if (simIntervalRef.current) clearInterval(simIntervalRef.current);
+
+      simIntervalRef.current = setInterval(() => {
+        const allPts = simRoutePointsRef.current;
+        if (!allPts || simRouteIndexRef.current >= allPts.length - 1) {
+          setIsSimulating(false);
+          clearInterval(simIntervalRef.current);
+
+          if (phase === 'pickup') {
+            setBooking((prev) => ({ ...prev, status: 'Arrived' }));
+            setRoadStats({ distanceKm: '0.0', durationMin: 0 });
+            setRouteProgressIdx(Math.max(0, (allPts?.length || 1) - 1));
+            setDriverPos({ lat: targetPt.lat, lng: targetPt.lng });
+            speakMilestone(`Ambulance ${activeVehicle} has arrived at your pickup location.`);
+            updateRequestStatus(reqKey, 'Arrived');
+            updateDriverLiveLocation(reqKey, {
+              lat: targetPt.lat,
+              lng: targetPt.lng,
+              speed: 0,
+              heading: 0,
+              status: 'Arrived',
+              driverName: activeDriverName,
+              vehicleNumber: activeVehicle,
+            });
+            dispatchAlert({
+              channel: 'both',
+              type: 'arrived',
+              title: '📍 Ambulance Arrived at Pickup!',
+              message: `Unit ${activeVehicle} is outside ${pickupAddress}. Ready to board for ${selectedHospital.shortName} ER.`,
+              recipientPhone: '+880 1700-000000',
+              bookingId: reqKey,
+              link: `/tracking/${reqKey}`,
+              syncBackend: true,
+            });
+          } else {
+            setBooking((prev) => ({ ...prev, status: 'Completed' }));
+            setRoadStats({ distanceKm: '0.0', durationMin: 0 });
+            setRouteProgressIdx(Math.max(0, (allPts?.length || 1) - 1));
+            setDriverPos({ lat: targetPt.lat, lng: targetPt.lng });
+            speakMilestone(`Patient arrived safely at ${selectedHospital.shortName} Emergency Room.`);
+            updateRequestStatus(reqKey, 'Completed');
+            updateDriverLiveLocation(reqKey, {
+              lat: targetPt.lat,
+              lng: targetPt.lng,
+              speed: 0,
+              heading: 0,
+              status: 'Completed',
+              driverName: activeDriverName,
+              vehicleNumber: activeVehicle,
+            });
+            dispatchAlert({
+              channel: 'both',
+              type: 'completed',
+              title: '✅ Arrived Safely at Hospital ER!',
+              message: `Patient delivered safely to ${selectedHospital.name} Emergency Room. Trip #${reqKey} completed.`,
+              recipientPhone: '+880 1700-000000',
+              bookingId: reqKey,
+              link: `/tracking/${reqKey}`,
+              syncBackend: true,
+            });
+          }
+          return;
+        }
+
+        // Advance smoothly along real road polyline (respecting 1x / 2x / 3x speed selector)
+        const baseStep = allPts.length > 80 ? 2 : 1;
+        const stepIncrement = Math.max(1, Math.round(baseStep * simSpeedRef.current));
+        const prevIdx = simRouteIndexRef.current;
+        const nextIdx = Math.min(prevIdx + stepIncrement, allPts.length - 1);
+        simRouteIndexRef.current = nextIdx;
+        setRouteProgressIdx(nextIdx);
+
+        const prevPt = allPts[prevIdx];
+        const pt = allPts[nextIdx];
+        const newLoc = { lat: pt[0], lng: pt[1] };
+        const bearing = prevPt ? calcBearing(prevPt[0], prevPt[1], pt[0], pt[1]) : 0;
+
+        setDriverPos(newLoc);
+        setDriverHeading(bearing);
+
+        const remaining = calcDistKm(newLoc.lat, newLoc.lng, targetPt.lat, targetPt.lng);
+        const speed = Math.round(36 + Math.random() * 10);
+        setRoadStats({
+          distanceKm: remaining != null && remaining < 0.05 ? '0.0' : remaining != null ? remaining.toFixed(1) : '0.0',
+          durationMin: remaining != null && remaining < 0.05 ? 0 : Math.max(1, Math.round(((remaining || 0) / 36) * 60)),
+        });
+
+        setLiveStreamStatus({
+          active: true,
+          source: phase === 'pickup' ? 'Live Drive ➔ Patient Pickup' : `Live Drive ➔ ${selectedHospital.shortName}`,
+          speed,
+          lastUpdated: new Date().toLocaleTimeString(),
+        });
+
+        updateDriverLiveLocation(reqKey, {
+          lat: newLoc.lat,
+          lng: newLoc.lng,
+          speed,
+          heading: Math.round(bearing),
+          status: activeStatus,
+          driverName: activeDriverName,
+          vehicleNumber: activeVehicle,
+        });
+      }, 450);
+    },
+    [id, booking?.driver?.vehicle_number, booking?.driver?.name, pickupAddress, selectedHospital, speakMilestone]
+  );
+
+  // ── 4. Dispatch / Accept Any Nearby Ambulance (1-Click or Auto-Assign + Instant Live Movement) ──
   const handleSelectAmbulance = useCallback(
-    async (amb) => {
+    async (amb, { autoStartDrive = true } = {}) => {
       if (!amb) return;
+      hasAutoDispatchedRef.current = true;
       setDispatchingUnit(true);
       try {
         setIsSimulating(false);
@@ -804,13 +932,14 @@ export default function TrackingPage() {
 
         setLiveStreamStatus({
           active: true,
-          source: `Unit ${vehicleNumber} Dispatched`,
+          source: `Unit ${vehicleNumber} Live GPS`,
           speed: 38,
           lastUpdated: new Date().toLocaleTimeString(),
         });
 
+        let routePoints = null;
         if (patientPos) {
-          await fetchRoadRoute(newPos, patientPos);
+          routePoints = await fetchRoadRoute(newPos, patientPos);
         }
 
         // Sync acceptance & location to Firebase RTDB + localStorage so Driver tab also knows
@@ -848,24 +977,71 @@ export default function TrackingPage() {
           link: `/tracking/${id || 'active_trip'}`,
           syncBackend: true,
         });
+
+        speakMilestone(`Ambulance ${vehicleNumber} with driver ${driverName} has been dispatched and is en route.`);
+
+        // Smoothly start live road movement right away so the user sees the ambulance & driver moving live!
+        if (autoStartDrive && patientPos && routePoints && routePoints.length > 1) {
+          runSmoothDrive(routePoints, patientPos, 'pickup', { driverName, vehicleNumber });
+        }
       } finally {
         setDispatchingUnit(false);
       }
     },
-    [id, patientPos, fetchRoadRoute]
+    [id, patientPos, fetchRoadRoute, runSmoothDrive, speakMilestone]
   );
+
+  // Smooth Auto-Dispatch when a fresh user request opens on /tracking/[id]
+  // Shows live radar for ~2s, then automatically dispatches closest matching ambulance & starts live GPS drive!
+  useEffect(() => {
+    if (
+      loading ||
+      !isPendingAcceptance ||
+      !autoDispatchEnabled ||
+      hasAutoDispatchedRef.current ||
+      !patientPos ||
+      nearbyAmbulances.length === 0
+    ) {
+      return;
+    }
+
+    if (autoDispatchSec <= 0) {
+      hasAutoDispatchedRef.current = true;
+      const requestedType = String(booking?.ambulanceType || '').toLowerCase();
+      const matchedUnit =
+        nearbyAmbulances.find((a) => String(a.type || '').toLowerCase() === requestedType) ||
+        nearbyAmbulances[0];
+      handleSelectAmbulance(matchedUnit, { autoStartDrive: true });
+      return;
+    }
+
+    const timer = setTimeout(() => {
+      setAutoDispatchSec((s) => Math.max(0, s - 1));
+    }, 1000);
+
+    return () => clearTimeout(timer);
+  }, [
+    loading,
+    isPendingAcceptance,
+    autoDispatchEnabled,
+    autoDispatchSec,
+    patientPos,
+    nearbyAmbulances,
+    booking?.ambulanceType,
+    handleSelectAmbulance,
+  ]);
 
   // ── 5. Smooth 60FPS Road-Following Live Movement Engine ──
   const startLiveMovement = async () => {
     // If still pending, auto-dispatch the closest nearby ambulance first!
-    let startPt = driverPos;
-    if (isPendingAcceptance || !startPt) {
+    if (isPendingAcceptance || !driverPos) {
       const closest = nearbyAmbulances[0];
       if (!closest) return;
-      await handleSelectAmbulance(closest);
-      startPt = { lat: closest.lat, lng: closest.lng };
+      await handleSelectAmbulance(closest, { autoStartDrive: true });
+      return;
     }
 
+    let startPt = driverPos;
     const targetPt =
       tripPhase === 'pickup'
         ? patientPos
@@ -887,110 +1063,7 @@ export default function TrackingPage() {
     setBooking((prev) => ({ ...prev, status: activeStatus }));
     updateRequestStatus(reqKey, activeStatus);
 
-    setIsSimulating(true);
-    simRouteIndexRef.current = 0;
-    if (simIntervalRef.current) clearInterval(simIntervalRef.current);
-
-    simIntervalRef.current = setInterval(() => {
-      const allPts = simRoutePointsRef.current;
-      if (!allPts || simRouteIndexRef.current >= allPts.length - 1) {
-        setIsSimulating(false);
-        clearInterval(simIntervalRef.current);
-
-        if (tripPhase === 'pickup') {
-          setBooking((prev) => ({ ...prev, status: 'Arrived' }));
-          setRoadStats({ distanceKm: '0.0', durationMin: 0 });
-          setRouteProgressIdx(Math.max(0, (allPts?.length || 1) - 1));
-          setDriverPos({ lat: patientPos.lat, lng: patientPos.lng });
-          speakMilestone(`Ambulance ${booking?.driver?.vehicle_number || ''} has arrived at your pickup location.`);
-          updateRequestStatus(reqKey, 'Arrived');
-          updateDriverLiveLocation(reqKey, {
-            lat: patientPos.lat,
-            lng: patientPos.lng,
-            speed: 0,
-            heading: 0,
-            status: 'Arrived',
-            vehicleNumber: booking?.driver?.vehicle_number,
-          });
-          dispatchAlert({
-            channel: 'both',
-            type: 'arrived',
-            title: '📍 Ambulance Arrived at Pickup!',
-            message: `Unit ${booking?.driver?.vehicle_number || 'DHA-4421'} is outside ${pickupAddress}. Ready to board for ${selectedHospital.shortName} ER.`,
-            recipientPhone: '+880 1700-000000',
-            bookingId: reqKey,
-            link: `/tracking/${reqKey}`,
-            syncBackend: true,
-          });
-        } else {
-          setBooking((prev) => ({ ...prev, status: 'Completed' }));
-          setRoadStats({ distanceKm: '0.0', durationMin: 0 });
-          setRouteProgressIdx(Math.max(0, (allPts?.length || 1) - 1));
-          setDriverPos({ lat: selectedHospital.lat, lng: selectedHospital.lng });
-          speakMilestone(`Patient arrived safely at ${selectedHospital.shortName} Emergency Room.`);
-          updateRequestStatus(reqKey, 'Completed');
-          updateDriverLiveLocation(reqKey, {
-            lat: selectedHospital.lat,
-            lng: selectedHospital.lng,
-            speed: 0,
-            heading: 0,
-            status: 'Completed',
-            vehicleNumber: booking?.driver?.vehicle_number,
-          });
-          dispatchAlert({
-            channel: 'both',
-            type: 'completed',
-            title: '✅ Arrived Safely at Hospital ER!',
-            message: `Patient delivered safely to ${selectedHospital.name} Emergency Room. Trip #${reqKey} completed.`,
-            recipientPhone: '+880 1700-000000',
-            bookingId: reqKey,
-            link: `/tracking/${reqKey}`,
-            syncBackend: true,
-          });
-        }
-        return;
-      }
-
-      // Advance smoothly along real road polyline (respecting 1x / 2x / 3x speed selector)
-      const baseStep = allPts.length > 80 ? 2 : 1;
-      const stepIncrement = Math.max(1, Math.round(baseStep * simSpeedRef.current));
-      const prevIdx = simRouteIndexRef.current;
-      const nextIdx = Math.min(prevIdx + stepIncrement, allPts.length - 1);
-      simRouteIndexRef.current = nextIdx;
-      setRouteProgressIdx(nextIdx);
-
-      const prevPt = allPts[prevIdx];
-      const pt = allPts[nextIdx];
-      const newLoc = { lat: pt[0], lng: pt[1] };
-      const bearing = prevPt ? calcBearing(prevPt[0], prevPt[1], pt[0], pt[1]) : 0;
-
-      setDriverPos(newLoc);
-      setDriverHeading(bearing);
-
-      const remaining = calcDistKm(newLoc.lat, newLoc.lng, targetPt.lat, targetPt.lng);
-      const speed = Math.round(36 + Math.random() * 10);
-      setRoadStats({
-        distanceKm: remaining != null && remaining < 0.05 ? '0.0' : remaining != null ? remaining.toFixed(1) : '0.0',
-        durationMin: remaining != null && remaining < 0.05 ? 0 : Math.max(1, Math.round(((remaining || 0) / 36) * 60)),
-      });
-
-      setLiveStreamStatus({
-        active: true,
-        source: tripPhase === 'pickup' ? 'Live Drive ➔ Patient Pickup' : `Live Drive ➔ ${selectedHospital.shortName}`,
-        speed,
-        lastUpdated: new Date().toLocaleTimeString(),
-      });
-
-      updateDriverLiveLocation(reqKey, {
-        lat: newLoc.lat,
-        lng: newLoc.lng,
-        speed,
-        heading: Math.round(bearing),
-        status: activeStatus,
-        driverName: booking?.driver?.name,
-        vehicleNumber: booking?.driver?.vehicle_number,
-      });
-    }, 450);
+    runSmoothDrive(points, targetPt, tripPhase);
   };
 
   const pauseLiveMovement = () => {
@@ -1032,29 +1105,31 @@ export default function TrackingPage() {
     }
   };
 
-  // Switch to Phase 2: Patient Boarded -> Heading to Nearest / Selected Hospital ER
-  const proceedToHospital = (hospital = selectedHospital) => {
+  // Switch to Phase 2: Patient Boarded -> Heading to Nearest / Selected Hospital ER (with smooth auto-drive)
+  const proceedToHospital = async (hospital = selectedHospital) => {
     pauseLiveMovement();
+    hasAutoDispatchedRef.current = true;
     hasExplicitHospitalRef.current = true;
     setTripPhase('hospital');
     setSelectedHospital(hospital);
+    const activeDriver = booking?.driver || {
+      name: nearbyAmbulances[0]?.driver?.name || 'Tanvir Ahmed',
+      phone: nearbyAmbulances[0]?.driver?.phone || '01942809157',
+      rating: 4.9,
+      vehicle_number: nearbyAmbulances[0]?.vehicleNumber || 'DHA-4421',
+      type: nearbyAmbulances[0]?.type || 'Advanced',
+    };
     setBooking((prev) => ({
       ...prev,
       status: 'Heading to Hospital',
       destination: hospital.name,
-      driver: prev?.driver || {
-        name: nearbyAmbulances[0]?.driver?.name || 'Tanvir Ahmed',
-        phone: nearbyAmbulances[0]?.driver?.phone || '01942809157',
-        rating: 4.9,
-        vehicle_number: nearbyAmbulances[0]?.vehicleNumber || 'DHA-4421',
-        type: nearbyAmbulances[0]?.type || 'Advanced',
-      },
+      driver: prev?.driver || activeDriver,
     }));
 
     const startPt = patientPos || driverPos || { lat: 23.8103, lng: 90.4125 };
     setDriverPos(startPt);
     lastRouteTargetRef.current = `h_manual_${hospital.id}`;
-    fetchRoadRoute(startPt, { lat: hospital.lat, lng: hospital.lng });
+    const routePoints = await fetchRoadRoute(startPt, { lat: hospital.lat, lng: hospital.lng });
 
     const reqKey = id || 'active_trip';
     updateDestinationHospital(reqKey, hospital);
@@ -1065,7 +1140,8 @@ export default function TrackingPage() {
       speed: 40,
       heading: 0,
       status: 'Heading to Hospital',
-      vehicleNumber: booking?.driver?.vehicle_number || 'DHA-4421',
+      driverName: activeDriver.name,
+      vehicleNumber: activeDriver.vehicle_number || 'DHA-4421',
     });
     updateAmbulanceLocation(reqKey, {
       lat: startPt.lat,
@@ -1075,6 +1151,14 @@ export default function TrackingPage() {
       status: 'Heading to Hospital',
       source: `Heading to ${hospital.name}`,
     });
+
+    speakMilestone(`Patient onboard. Heading to ${hospital.shortName || hospital.name} Emergency Room.`);
+    if (routePoints && routePoints.length > 1) {
+      runSmoothDrive(routePoints, { lat: hospital.lat, lng: hospital.lng }, 'hospital', {
+        driverName: activeDriver.name,
+        vehicleNumber: activeDriver.vehicle_number || 'DHA-4421',
+      });
+    }
   };
 
   const returnToPickupPhase = () => {
@@ -1173,9 +1257,9 @@ export default function TrackingPage() {
 
   const currentStep = Math.max(0, STATUS_STEPS.indexOf(normalizedStatus));
 
-  // Keep map uncluttered: show top 4 closest ambulances & top 5 closest hospitals around user's exact spot
-  const mapNearbyAmbulances = showNearbyUnitsOnMap ? nearbyAmbulances.slice(0, 4) : [];
-  const mapNearbyHospitals = showNearbyHospitalsOnMap ? nearbyHospitals.slice(0, 5) : [];
+  // Show 6 closest available ambulances & 6 closest emergency hospitals around patient's exact location
+  const mapNearbyAmbulances = showNearbyUnitsOnMap ? nearbyAmbulances.slice(0, 6) : [];
+  const mapNearbyHospitals = showNearbyHospitalsOnMap ? nearbyHospitals.slice(0, 6) : [];
 
   // Dynamic Traveled vs Remaining Road Corridor + Live Progress %
   const totalRoutePts = roadRoute?.length || 0;
@@ -1314,24 +1398,38 @@ export default function TrackingPage() {
               </div>
               <div>
                 <p className="text-sm font-black tracking-tight flex items-center gap-2">
-                  <span>Alerting Nearby Ambulances in Your Area...</span>
+                  <span>
+                    {autoDispatchEnabled
+                      ? `Matching Nearest Available Ambulance (${autoDispatchSec}s)...`
+                      : 'Alerting Nearby Ambulances in Your Area...'}
+                  </span>
                 </p>
                 <p className="text-xs text-white/90 mt-0.5">
-                  Waiting for driver to accept from Driver Dashboard, or dispatch the nearest responding unit ({nearbyAmbulances[0]?.vehicleNumber}, {nearbyAmbulances[0]?.distance} km away) right now.
+                  {nearbyAmbulances.length} available ambulances &amp; {nearbyHospitals.length} emergency hospitals detected nearby. Nearest unit: {nearbyAmbulances[0]?.vehicleNumber} ({nearbyAmbulances[0]?.distance} km away • ~{nearbyAmbulances[0]?.estimatedTime} min).
                 </p>
               </div>
             </div>
 
-            <div className="flex items-center gap-2 shrink-0">
+            <div className="flex items-center flex-wrap gap-2 shrink-0">
               <button
                 type="button"
                 disabled={dispatchingUnit}
-                onClick={() => handleSelectAmbulance(nearbyAmbulances[0])}
+                onClick={() => handleSelectAmbulance(nearbyAmbulances[0], { autoStartDrive: true })}
                 className="px-4 py-2 rounded-xl text-xs font-extrabold bg-white text-rose-700 hover:bg-rose-50 shadow-md flex items-center gap-1.5 transition-all active:scale-95 cursor-pointer"
               >
                 <Zap size={14} className="fill-rose-600" />
                 <span>{dispatchingUnit ? 'Dispatching...' : `Dispatch Nearest (${nearbyAmbulances[0]?.vehicleNumber})`}</span>
               </button>
+              {autoDispatchEnabled && (
+                <button
+                  type="button"
+                  onClick={() => setAutoDispatchEnabled(false)}
+                  className="px-3 py-2 rounded-xl text-xs font-bold bg-white/15 hover:bg-white/25 text-white border border-white/25 transition-all cursor-pointer"
+                  title="Pause auto-dispatch to accept manually from Driver Console"
+                >
+                  Wait for Manual Driver
+                </button>
+              )}
               <Link
                 href="/dashboard"
                 target="_blank"
@@ -1495,7 +1593,7 @@ export default function TrackingPage() {
                   }`}
               >
                 {showNearbyUnitsOnMap ? <Eye size={12} /> : <EyeOff size={12} />}
-                <span>Nearby 🚑 ({nearbyAmbulances.slice(0, 4).length})</span>
+                <span>Nearby 🚑 ({nearbyAmbulances.slice(0, 6).length})</span>
               </button>
 
               <button
@@ -1507,7 +1605,7 @@ export default function TrackingPage() {
                   }`}
               >
                 {showNearbyHospitalsOnMap ? <Eye size={12} /> : <EyeOff size={12} />}
-                <span>Nearby 🏥 ({nearbyHospitals.slice(0, 5).length})</span>
+                <span>Nearby 🏥 ({nearbyHospitals.slice(0, 6).length})</span>
               </button>
 
               <button
@@ -1648,44 +1746,44 @@ export default function TrackingPage() {
                 <p className="text-[11px] text-slate-500">Tap any unit to immediately assign & route on map</p>
               </div>
               <span className="text-[10px] font-bold px-2.5 py-1 rounded-full bg-rose-50 text-rose-700 border border-rose-200">
-                {nearbyAmbulances.slice(0, 4).length} Closest
+                {nearbyAmbulances.slice(0, 6).length} Available
               </span>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              {nearbyAmbulances.slice(0, 4).map((amb) => {
+              {nearbyAmbulances.slice(0, 6).map((amb) => {
                 const vNum = amb.vehicleNumber;
                 const isSelected = !isPendingAcceptance && (booking?.driver?.vehicle_number === vNum || selectedAmbulanceUnit?.vehicleNumber === vNum);
                 return (
                   <button
                     key={amb.id}
                     type="button"
-                    onClick={() => handleSelectAmbulance(amb)}
+                    onClick={() => handleSelectAmbulance(amb, { autoStartDrive: true })}
                     className={`p-3 rounded-xl text-left border-2 transition-all cursor-pointer flex flex-col justify-between ${isSelected
                         ? 'border-rose-500 bg-rose-50/70 ring-2 ring-rose-500/15 shadow-xs'
                         : 'border-slate-200 bg-slate-50/50 hover:border-rose-300 hover:bg-white'
                       }`}
                   >
                     <div className="flex items-center justify-between gap-1">
-                      <span className="font-extrabold text-xs text-slate-900 flex items-center gap-1">
-                        <span>🚑</span>
-                        <span>{vNum}</span>
+                      <span className="font-extrabold text-xs text-slate-900 flex items-center gap-1.5">
+                        <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse shrink-0" />
+                        <span>🚑 {vNum}</span>
                       </span>
                       <span className="text-[10px] font-extrabold text-rose-700 bg-rose-100 px-2 py-0.5 rounded-full">
-                        {amb.distance} km
+                        {amb.distance} km • ~{amb.estimatedTime || 3}m
                       </span>
                     </div>
                     <p className="text-[11px] text-slate-600 font-medium truncate mt-1">
                       {typeof amb.driver === 'object' ? amb.driver?.name : amb.driver} • ⭐ {amb.rating}
                     </p>
                     <div className="mt-2 pt-1.5 border-t border-slate-200/70 flex items-center justify-between text-[10.5px]">
-                      <span className="font-semibold text-slate-500">{amb.type} Unit</span>
+                      <span className="font-semibold text-slate-500">{amb.type} • Available</span>
                       {isSelected ? (
                         <span className="font-extrabold text-rose-600 flex items-center gap-0.5">
-                          <CheckCircle2 size={11} /> Dispatched
+                          <CheckCircle2 size={11} /> Live Tracking
                         </span>
                       ) : (
-                        <span className="font-bold text-blue-600">Dispatch ➔</span>
+                        <span className="font-bold text-blue-600">Track Live ➔</span>
                       )}
                     </div>
                   </button>
