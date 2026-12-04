@@ -18,11 +18,30 @@ L.Icon.Default.mergeOptions({
 
 // ── Available Map Tile Presets (100% Free, High Reliability, No API Key Required) ──
 export const MAP_TILES = {
+  clean: {
+    id: 'clean',
+    name: 'Clean Map',
+    icon: '✨',
+    url: 'https://mt{s}.google.com/vt/lyrs=m&x={x}&y={y}&z={z}',
+    subdomains: ['0', '1', '2', '3'],
+    attribution: '&copy; Google Maps &copy; AmbulanceFinder',
+    maxZoom: 20,
+  },
+  voyager: {
+    id: 'voyager',
+    name: 'Voyager Clean',
+    icon: '🧭',
+    url: 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png',
+    subdomains: 'abcd',
+    attribution: '&copy; OpenStreetMap &copy; CARTO',
+    maxZoom: 20,
+  },
   standard: {
     id: 'standard',
     name: 'OpenStreetMap',
     icon: '🗺️',
     url: 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
+    subdomains: 'abc',
     attribution: '&copy; OpenStreetMap contributors',
     maxZoom: 19,
   },
@@ -31,6 +50,7 @@ export const MAP_TILES = {
     name: 'Clean Streets',
     icon: '🏥',
     url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',
+    subdomains: 'abc',
     attribution: '&copy; Esri &mdash; Esri, DeLorme, NAVTEQ',
     maxZoom: 18,
   },
@@ -39,6 +59,7 @@ export const MAP_TILES = {
     name: 'Humanitarian ER',
     icon: '🚑',
     url: 'https://{s}.tile.openstreetmap.fr/hot/{z}/{x}/{y}.png',
+    subdomains: 'abc',
     attribution: '&copy; OpenStreetMap contributors, Humanitarian OpenStreetMap Team',
     maxZoom: 19,
   },
@@ -598,7 +619,7 @@ function MapControls({
     onTileChange(keys[nextIdx]);
   };
 
-  const currentTile = MAP_TILES[tileStyle] || MAP_TILES.standard;
+  const currentTile = MAP_TILES[tileStyle] || MAP_TILES.clean;
 
   return (
     <div className="absolute bottom-4 right-3 z-[1000] flex flex-col items-end gap-1.5 select-none pointer-events-auto">
@@ -725,7 +746,7 @@ export default function MapView({
   className = '',
   height = '100%',
 }) {
-  const [tileStyle, setTileStyle] = useState('standard');
+  const [tileStyle, setTileStyle] = useState('clean');
   const [followDriver, setFollowDriver] = useState(false);
 
   const effectiveUserLoc = userLocation && typeof userLocation.lat === 'number' && typeof userLocation.lng === 'number'
@@ -771,7 +792,7 @@ export default function MapView({
   });
 
   const isHospitalPhase = phaseKey?.toLowerCase().includes('hospital');
-  const currentTile = MAP_TILES[tileStyle] || MAP_TILES.standard;
+  const currentTile = MAP_TILES[tileStyle] || MAP_TILES.clean;
 
   return (
     <div className={`relative rounded-2xl overflow-hidden ${className}`} style={{ height, width: '100%' }}>
@@ -845,6 +866,8 @@ export default function MapView({
       <MapContainer
         center={center}
         zoom={zoom}
+        zoomSnap={0.25}
+        zoomDelta={0.5}
         style={{ width: '100%', height: '100%' }}
         zoomControl={false}
         attributionControl={false}
@@ -852,6 +875,7 @@ export default function MapView({
         <TileLayer
           key={currentTile.id}
           url={currentTile.url}
+          subdomains={currentTile.subdomains || 'abc'}
           attribution={currentTile.attribution}
           maxZoom={currentTile.maxZoom}
         />
