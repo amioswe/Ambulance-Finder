@@ -8,13 +8,23 @@ if (!/^[a-zA-Z0-9_]+$/.test(DB_NAME)) {
 const DB_USER = process.env.DB_USER || 'root';
 const DB_PASSWORD = process.env.DB_PASSWORD || '';
 const DB_HOST = process.env.DB_HOST || 'localhost';
-const DB_PORT = process.env.DB_PORT || 3306;
+const DB_PORT = Number(process.env.DB_PORT || 3306);
+const DB_SSL =
+  process.env.DB_SSL === 'true' ||
+  (process.env.NODE_ENV === 'production' &&
+    DB_HOST !== 'localhost' &&
+    DB_HOST !== '127.0.0.1' &&
+    DB_HOST !== 'mysql' &&
+    process.env.DB_SSL !== 'false');
+
+const sslConfig = DB_SSL ? { minVersion: 'TLSv1.2', rejectUnauthorized: false } : undefined;
 
 const sequelize = new Sequelize(DB_NAME, DB_USER, DB_PASSWORD, {
   host: DB_HOST,
   port: DB_PORT,
   dialect: 'mysql',
   logging: false,
+  ...(sslConfig ? { dialectOptions: { ssl: sslConfig } } : {}),
   pool: {
     max: 10,
     min: 0,
@@ -26,16 +36,22 @@ const sequelize = new Sequelize(DB_NAME, DB_USER, DB_PASSWORD, {
 const connectDB = async (retryDelayMs = 3000) => {
   while (true) {
     try {
-      // Automatically create database if it doesn't already exist
-      const connection = await mysql.createConnection({
-        host: DB_HOST,
-        port: DB_PORT,
-        user: DB_USER,
-        password: DB_PASSWORD,
-      });
-
-      await connection.query(`CREATE DATABASE IF NOT EXISTS \`${DB_NAME}\`;`);
-      await connection.end();
+      // Automatically create database locally (skipped gracefully on managed cloud DBs like Aiven/TiDB)
+      if (process.env.DB_SKIP_CREATE !== 'true') {
+        try {
+          const connection = await mysql.createConnection({
+            host: DB_HOST,
+            port: DB_PORT,
+            user: DB_USER,
+            password: DB_PASSWORD,
+            ...(sslConfig ? { ssl: sslConfig } : {}),
+          });
+          await connection.query(`CREATE DATABASE IF NOT EXISTS \`${DB_NAME}\`;`);
+          await connection.end();
+        } catch (createErr) {
+          console.warn(`CREATE DATABASE skipped (${createErr.code || createErr.message}); connecting directly to ${DB_NAME}...`);
+        }
+      }
 
       // Authenticate and sync with Sequelize
       await sequelize.authenticate();
